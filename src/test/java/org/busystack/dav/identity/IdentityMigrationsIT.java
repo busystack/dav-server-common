@@ -51,6 +51,34 @@ class IdentityMigrationsIT {
   }
 
   @Test
+  void principalReportsReflectOnlyVisibleAccountsAndCurrentMemberships() {
+    migrate();
+    UUID actor = provision(), group = UUID.randomUUID(), member = UUID.randomUUID();
+    jdbc.update("INSERT INTO public.accounts(id,username,display_name) VALUES (?,'bob','Bob'),"
+        + "(gen_random_uuid(),'unknown','Unrelated')", member);
+    jdbc.update("INSERT INTO public.sharing_groups(id,name,created_by) VALUES (?,'Team',?)",group,member);
+    jdbc.update("INSERT INTO public.sharing_group_members(group_id,account_id) VALUES (?,?),(?,?)",
+        group,actor,group,member);
+    String collection = "https://localhost/team/principals/";
+    java.util.function.Supplier<PrincipalDirectory> directory = () ->
+        new PrincipalDirectory(jdbc,actor,collection,java.util.Set.of(),id -> java.util.Map.of());
+    var report = org.busystack.dav.protocol.DavXml.parse("""
+        <principal-property-search xmlns="DAV:">
+          <property-search><prop><displayname/></prop><match/></property-search>
+          <prop><displayname/><group-member-set/></prop>
+        </principal-property-search>
+        """.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    var result = directory.get().report(report,java.util.List.of(),true,null,java.util.Set.of(),null);
+    assertThat(result.body().getTextContent()).contains("Alice","Bob","Team").doesNotContain("Unrelated");
+    jdbc.update("DELETE FROM public.sharing_group_members WHERE account_id=?",actor);
+    var next = directory.get();
+    var changed = next.report(report,java.util.List.of(),true,null,java.util.Set.of(),null);
+    assertThat(changed.body().getTextContent()).contains("Alice").doesNotContain("Bob","Team","Unrelated");
+    assertThatThrownBy(() -> next.target("/team/principals/"+member+"/"))
+        .isInstanceOf(org.busystack.dav.protocol.DavException.class);
+  }
+
+  @Test
   void concurrentFreshInstallAndRestart() throws Exception {
     try (var workers = Executors.newFixedThreadPool(2)) {
       var first = workers.submit(this::migrate);

@@ -1,0 +1,244 @@
+package org.busystack.dav.identity;
+
+import static org.busystack.dav.protocol.DavXml.*;
+
+import java.util.*;
+import java.util.function.Function;
+import javax.xml.namespace.QName;
+import org.busystack.dav.http.DavUris;
+import org.busystack.dav.protocol.DavException;
+import org.busystack.dav.protocol.ExpandProperty;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.w3c.dom.Element;
+
+/** A request's visible account and group principals. Domains supply any additional grant visibility. */
+public final class PrincipalDirectory {
+  private record Principal(UUID id, String label, boolean group, UUID owner) {}
+  public record Result(int status, Element body) {}
+  public static final List<QName> REPORTS = List.of(d("expand-property"), d("principal-property-search"),
+      d("principal-search-property-set"), d("principal-match"), d("acl-principal-prop-set"));
+  private final JdbcTemplate db;
+  private final UUID actor;
+  private final String collection;
+  private final Set<UUID> grants;
+  private final Function<UUID, Map<QName,String>> extras;
+  private Map<UUID, Principal> visible;
+  private Map<UUID,Set<UUID>> groups;
+
+  public PrincipalDirectory(JdbcTemplate db, UUID actor, String collection, Set<UUID> grants,
+      Function<UUID, Map<QName,String>> extras) {
+    this.db = db;
+    this.actor = actor;
+    this.collection = collection;
+    this.grants = Set.copyOf(grants);
+    this.extras = extras;
+  }
+
+  public String href(UUID id) { return id == null ? collection : collection + id + "/"; }
+
+  public UUID target(String rawPath) {
+    String base = java.net.URI.create(collection).getRawPath();
+    if (rawPath.equals(base) || rawPath.equals(base.substring(0, base.length()-1))) return null;
+    if (!rawPath.startsWith(base)) throw new DavException(404,null);
+    String segment = rawPath.substring(base.length());
+    if (segment.endsWith("/")) segment = segment.substring(0,segment.length()-1);
+    String name = DavUris.decode(segment);
+    try {
+      UUID id = UUID.fromString(name);
+      if (!name.equals(id.toString())) throw new DavException(404,null);
+      require(id);
+      return id;
+    } catch (IllegalArgumentException invalid) {
+      throw new DavException(404,null);
+    }
+  }
+
+  private void load() {
+    if (visible != null) return;
+    var ids = new LinkedHashSet<>(grants);
+    ids.add(actor);
+    var found = new LinkedHashMap<UUID, Principal>();
+    var membership = new LinkedHashMap<UUID, Set<UUID>>();
+    var authorized = db.query("""
+        SELECT g.id,g.name,g.created_by FROM public.sharing_groups g
+        WHERE g.created_by=? OR EXISTS (SELECT FROM public.sharing_group_members m
+            WHERE m.group_id=g.id AND m.account_id=?) OR g.id=ANY(?::uuid[])
+        ORDER BY g.id LIMIT 1001
+        """, (rs,n) -> new Principal(rs.getObject(1,UUID.class), rs.getString(2),true,
+            rs.getObject(3,UUID.class)), actor,actor, array(ids));
+    if (authorized.size()>1000) throw limit();
+    for (var group : authorized) {
+      found.put(group.id,group);
+      ids.add(group.owner);
+      membership.put(group.id,new LinkedHashSet<>());
+    }
+    if (!membership.isEmpty()) {
+      db.query("""
+          SELECT m.group_id, m.account_id FROM public.sharing_group_members m
+          JOIN public.accounts a ON m.account_id=a.id AND a.enabled
+          WHERE m.group_id=ANY(?::uuid[]) ORDER BY m.group_id,m.account_id LIMIT 10001
+          """, (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
+            UUID user = rs.getObject(2,UUID.class);
+            membership.get(rs.getObject(1,UUID.class)).add(user);
+            ids.add(user);
+          }, array(membership.keySet()));
+      if (membership.values().stream().mapToInt(Set::size).sum()>10000) throw limit();
+    }
+    for (var user : db.query("""
+        SELECT id,display_name FROM public.accounts WHERE enabled AND id=ANY(?::uuid[])
+        ORDER BY id LIMIT 10001
+        """, (rs,n) -> new Principal(rs.getObject(1,UUID.class),rs.getString(2),false,
+            rs.getObject(1,UUID.class)),array(ids))) found.put(user.id,user);
+    if (found.size()>10000) throw limit();
+    if (!found.containsKey(actor)) throw new DavException(403,null);
+    groups = membership;
+    visible = found;
+  }
+
+  private static String array(Set<UUID> ids) {
+    return "{" + String.join(",",ids.stream().map(UUID::toString).toList()) + "}";
+  }
+  private static DavException limit() { return new DavException(507,d("number-of-matches-within-limits")); }
+  private Principal require(UUID id) {
+    load();
+    var result = visible.get(id);
+    if (result==null) throw new DavException(404,null);
+    return result;
+  }
+
+  public void describe(Element parent, UUID id, Element selection, int depth) {
+    load();
+    var principal = id==null ? null : require(id);
+    var custom = principal==null || principal.group ? Map.<QName,String>of() : extras.apply(id);
+    var supported = new LinkedHashSet<>(List.of(d("displayname"),d("resourcetype"),d("owner"),
+        d("current-user-principal"),d("principal-collection-set"),d("supported-report-set")));
+    if (principal!=null) {
+      supported.addAll(List.of(d("principal-URL"),d("alternate-URI-set"),d("group-membership")));
+      if (principal.group) supported.add(d("group-member-set"));
+      supported.addAll(custom.keySet());
+    }
+    var response = add(parent,d("response"));
+    text(response,d("href"),href(id));
+    boolean names = selection!=null && child(selection,DAV,"propname")!=null;
+    var explicit = selection==null ? null : child(selection,DAV,"prop");
+    var requested = new LinkedHashSet<QName>();
+    if (names) requested.addAll(supported);
+    else if (explicit!=null) children(explicit).forEach(p -> requested.add(name(p)));
+    else {
+      requested.add(d("displayname"));
+      requested.add(d("resourcetype"));
+      var include = selection==null ? null : child(selection,DAV,"include");
+      if (include!=null) children(include).forEach(p -> requested.add(name(p)));
+    }
+    for (boolean ok : List.of(true,false)) {
+      var keys = requested.stream().filter(k -> supported.contains(k)==ok).toList();
+      if (keys.isEmpty() && !(ok && requested.isEmpty())) continue;
+      var stat = add(response,d("propstat"));
+      var values = add(stat,d("prop"));
+      for (var key : keys) {
+        if (names || !ok) { add(values,key); continue; }
+        if (custom.containsKey(key)) { text(add(values,key),d("href"),custom.get(key)); continue; }
+        switch (key.getLocalPart()) {
+          case "displayname" -> text(values,key,principal==null ? "Principals" : principal.label);
+          case "resourcetype" -> add(add(values,key),principal==null ? d("collection") : d("principal"));
+          case "owner" -> text(add(values,key),d("href"),href(principal==null ? actor : principal.owner));
+          case "current-user-principal" -> text(add(values,key),d("href"),href(actor));
+          case "principal-URL" -> text(add(values,key),d("href"),href(id));
+          case "principal-collection-set" -> text(add(values,key),d("href"),collection);
+          case "alternate-URI-set" -> add(values,key);
+          case "group-member-set" -> {
+            var set = add(values,key);
+            for (var user : groups.get(id)) text(set,d("href"),href(user));
+          }
+          case "group-membership" -> {
+            var set = add(values,key);
+            groups.forEach((group,users) -> { if (users.contains(id)) text(set,d("href"),href(group)); });
+          }
+          case "supported-report-set" -> {
+            var set = add(values,key);
+            for (var report : REPORTS)
+              if (!report.equals(d("principal-match")) || principal==null || principal.group)
+                add(add(add(set,d("supported-report")),d("report")),report);
+          }
+          default -> throw new IllegalStateException();
+        }
+      }
+      text(stat,d("status"),ok ? "HTTP/1.1 200 OK" : "HTTP/1.1 404 Not Found");
+    }
+    if (principal==null && depth>0)
+      for (var member : visible.keySet()) describe(parent,member,selection,0);
+  }
+
+  public static boolean handles(Element report) {
+    return REPORTS.contains(name(report)) && !is(report,DAV,"expand-property");
+  }
+
+  /** Use only after authorization of the report target and, for ACL reports, its ACL. */
+  public Result report(Element report, List<String> depths, boolean directory, UUID principal,
+      Set<UUID> acl, ExpandProperty.Resolver resolver) {
+    int depth = ExpandProperty.depth(depths);
+    var root = add(document(),d("multistatus"));
+    if (is(report,DAV,"expand-property") && directory) {
+      var expansion = new ExpandProperty(report);
+      describe(root,principal,expansion.selection(),depth);
+      expansion.expand(root,resolver);
+      return new Result(207,root);
+    }
+    if (depth!=0) throw new DavException(400,null);
+    if (is(report,DAV,"principal-search-property-set")) {
+      var set = add(document(),d("principal-search-property-set"));
+      var search = add(set,d("principal-search-property"));
+      add(add(search,d("prop")),d("displayname"));
+      text(search,d("description"),"Display name, case-insensitive substring")
+          .setAttributeNS(javax.xml.XMLConstants.XML_NS_URI,"xml:lang","en");
+      return new Result(200,set);
+    }
+    load();
+    var result = new LinkedHashSet<UUID>();
+    if (is(report,DAV,"acl-principal-prop-set")) {
+      result.addAll(acl);
+    } else if (is(report,DAV,"principal-property-search")) {
+      var searches = children(report,DAV,"property-search");
+      if (searches.isEmpty()) throw new DavException(400,null);
+      boolean scope = (directory && principal==null)
+          || child(report,DAV,"apply-to-principal-collection-set")!=null;
+      if (scope) result.addAll(visible.keySet());
+      for (var search : searches) {
+        var names = children(required(search,DAV,"prop"));
+        String match = scalarText(required(search,DAV,"match")).toLowerCase(Locale.ROOT);
+        if (names.isEmpty() || match.length()>8192) throw new DavException(400,null);
+        if (names.stream().anyMatch(p -> !is(p,DAV,"displayname"))) result.clear();
+        result.removeIf(id -> !visible.get(id).label.toLowerCase(Locale.ROOT).contains(match));
+      }
+    } else if (is(report,DAV,"principal-match") && directory) {
+      var self = child(report,DAV,"self");
+      var property = child(report,DAV,"principal-property");
+      if ((self==null)==(property==null)) throw new DavException(400,null);
+      if (principal!=null) {
+        if (self==null || !require(principal).group) throw new DavException(403,d("supported-report"));
+        if (groups.get(principal).contains(actor)) result.add(actor);
+      } else {
+        var matches = new HashSet<UUID>();
+        matches.add(actor);
+        groups.forEach((group,users) -> { if (users.contains(actor)) matches.add(group); });
+        if (property!=null && children(property).size()!=1) throw new DavException(400,null);
+        for (var p : visible.values()) {
+          if (self!=null) { if (matches.contains(p.id)) result.add(p.id); continue; }
+          var prop = children(property).getFirst();
+          if ((is(prop,DAV,"owner") && matches.contains(p.owner)) ||
+              (is(prop,DAV,"principal-URL") && matches.contains(p.id)) ||
+              is(prop,DAV,"current-user-principal")) result.add(p.id);
+        }
+      }
+    } else throw new DavException(403,d("supported-report"));
+    for (var id : result) {
+      if (child(report,DAV,"prop")!=null) describe(root,id,report,0);
+      else {
+        var response = add(root,d("response"));
+        text(response,d("href"),href(require(id).id));
+        text(response,d("status"),"HTTP/1.1 200 OK");
+      }
+    }
+    return new Result(207,root);
+  }
+}
