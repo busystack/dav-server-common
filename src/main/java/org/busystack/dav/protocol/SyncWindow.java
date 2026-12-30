@@ -1,0 +1,53 @@
+package org.busystack.dav.protocol;
+
+import static org.busystack.dav.protocol.DavXml.*;
+import java.util.List;
+import org.w3c.dom.Element;
+
+/**
+ * Bounds fixed by the first page. Callers allocate revisions under their collection
+ * lock, persist the last emitted key and reauthorize every continuation.
+ */
+public record SyncWindow(long after, long through, boolean initial, String lastKey) {
+  public SyncWindow {
+    if (after < 0 || through < after || initial && after != 0 || lastKey == null)
+      throw new IllegalArgumentException("Invalid synchronization window");
+  }
+
+  public SyncWindow next(String emitted) {
+    if (emitted == null || emitted.isEmpty() || emitted.equals(lastKey))
+      throw new IllegalArgumentException("A continuation must advance");
+    return new SyncWindow(after, through, initial, emitted);
+  }
+
+  public static int limit(Element report, int maximum) {
+    if (maximum < 1 || maximum == Integer.MAX_VALUE)
+      throw new IllegalArgumentException("Invalid synchronization capacity");
+    List<Element> limits = children(report, DAV, "limit");
+    if (limits.isEmpty()) return maximum;
+    if (limits.size() != 1) throw new DavException(400, null);
+    var element = limits.getFirst();
+    var counts = children(element, DAV, "nresults");
+    if (counts.size() != 1 || children(element).size() != 1) throw new DavException(400, null);
+    String value = scalarText(counts.getFirst()).trim();
+    if (value.isEmpty()) throw new DavException(400, null);
+    long count = 0;
+    for (int i = 0; i < value.length(); i++) {
+      char digit = value.charAt(i);
+      if (digit < '0' || digit > '9') throw new DavException(400, null);
+      count = Math.min(maximum, count * 10 + digit - '0');
+    }
+    if (count == 0) throw new DavException(400, null);
+    return (int) count;
+  }
+
+  public static void finish(Element root, String href, String token, boolean partial) {
+    if (partial) {
+      var response = add(root, d("response"));
+      text(response, d("href"), href);
+      text(response, d("status"), "HTTP/1.1 507 Insufficient Storage");
+      add(add(response, d("error")), d("number-of-matches-within-limits"));
+    }
+    text(root, d("sync-token"), token);
+  }
+}

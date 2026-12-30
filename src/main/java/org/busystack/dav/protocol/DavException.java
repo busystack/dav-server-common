@@ -15,8 +15,10 @@ public final class DavException extends RuntimeException {
 
   public DavException(int status, QName condition, String failingHref, QName requiredPrivilege) {
     super("DAV request rejected (" + status + ")");
-    if ((failingHref == null) != (requiredPrivilege == null))
+    if (requiredPrivilege != null && failingHref == null)
       throw new IllegalArgumentException("Privilege failures require a resource and privilege");
+    if (failingHref != null && (condition == null || failingHref.isBlank()))
+      throw new IllegalArgumentException("DAV resource conditions require a name and href");
     this.status = status;
     this.condition = condition;
     this.failingHref = failingHref;
