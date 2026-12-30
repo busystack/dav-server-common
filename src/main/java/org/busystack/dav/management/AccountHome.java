@@ -111,6 +111,28 @@ public class AccountHome {
     return "redirect:/security/credentials";
   }
 
+  @PostMapping("/admin/accounts/disable")
+  @Transactional
+  public String disable(Authentication auth, @RequestParam String username,
+      @RequestParam(defaultValue = "false") boolean confirmed) {
+    RecentAuthentication.requireMfa(auth);
+    if (!confirmed || !AccountService.validUsername(username))
+      throw new org.springframework.security.access.AccessDeniedException("Confirmation required");
+    // Take the actor and target locks in the same order for concurrent administrators.
+    jdbc.queryForList("""
+        SELECT id FROM public.accounts WHERE username IN (?,?) ORDER BY id FOR UPDATE
+        """, UUID.class, auth.getName(), username);
+    var actor = sessions.assertForReset(auth);
+    var target = accounts.find(username);
+    if (!accounts.find(actor.id()).administrator() || target == null
+        || !target.enabled() || target.id().equals(actor.id()))
+      throw new org.springframework.security.access.AccessDeniedException("Account unavailable");
+    accounts.disable(target.id());
+    audit.targeted(actor.id(), SecurityAudit.Action.ACCOUNT_DISABLED, SecurityAudit.Outcome.SUCCESS,
+        SecurityAudit.TargetType.ACCOUNT, target.id(), null);
+    return "redirect:/admin?disabled";
+  }
+
   @PostMapping("/admin/accounts")
   @Transactional
   public String addAccount(Authentication auth, @RequestParam String username,

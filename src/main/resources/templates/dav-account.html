@@ -37,6 +37,11 @@
 </section>
 <section>
   <h2>Security</h2>
+  <form th:if="${oidcEnabled and !externallyManaged}" method="post" th:action="@{/security/identities/link}">
+    <p>Linking replaces local password sign-in and revokes existing sessions and client credentials.
+       Your account ID, resources and registered passkeys stay with this account.</p>
+    <button>Continue to identity linking</button>
+  </form>
   <p><a th:href="@{/security/passkeys}">Manage passkeys</a></p>
   <p><a th:href="@{/security/sessions}">Review sessions</a></p>
   <p><a th:href="@{/security/recovery}">Manage recovery codes</a></p>
@@ -49,6 +54,14 @@
     <label>Display name <input name="displayName" required maxlength="200"></label>
     <label>Initial password <input type="password" autocomplete="new-password" name="password" required minlength="14"></label>
     <button>Create account</button>
+  </form>
+  <h2>Disable an account</h2>
+  <p th:if="${param.disabled}" role="status">Account disabled.</p>
+  <form method="post" th:action="@{/admin/accounts/disable}">
+    <label>Username <input name="username" required maxlength="64"></label>
+    <label><input type="checkbox" name="confirmed" value="true" required>
+      Disable this account and revoke its credentials, grants and sessions</label>
+    <button>Disable account</button>
   </form>
 </section>
 </main>

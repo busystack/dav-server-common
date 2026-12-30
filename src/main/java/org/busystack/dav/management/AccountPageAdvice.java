@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 public class AccountPageAdvice implements AccountLayout {
   private final org.busystack.dav.account.AccountService accounts;
   private final org.springframework.jdbc.core.JdbcTemplate jdbc;
-  public record Viewer(String displayName, boolean administrator) {}
+  public record Viewer(String username, String displayName, boolean administrator) {}
   private org.busystack.dav.security.session.BrowserSession browserSessions;
 
   public AccountPageAdvice(org.busystack.dav.account.AccountService accounts,
@@ -53,7 +53,7 @@ public class AccountPageAdvice implements AccountLayout {
       try {
         var viewer = accounts.find(auth.getName());
         if (viewer == null || !viewer.enabled()) return;
-        model.addAttribute("viewer", new Viewer(viewer.displayName(), viewer.administrator()));
+        model.addAttribute("viewer", new Viewer(viewer.username(), viewer.displayName(), viewer.administrator()));
         boolean authPage =
             path.equals("/login")
                 || path.startsWith("/auth/")
