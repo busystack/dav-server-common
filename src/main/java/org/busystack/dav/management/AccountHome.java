@@ -57,6 +57,20 @@ public class AccountHome {
     return "dav-account";
   }
 
+  @GetMapping("/admin/audit")
+  public String audit(Authentication auth, Model model) {
+    RecentAuthentication.requireMfa(auth);
+    var viewer = sessions.assertCurrent(auth);
+    if (!accounts.find(viewer.id()).administrator())
+      throw new org.springframework.security.access.AccessDeniedException("Administrator required");
+    // Do not load peer hashes, credential data, or private application content.
+    model.addAttribute("events", jdbc.queryForList("""
+        SELECT occurred_at,action,outcome,account_id,target_type,target_id,related_account_id
+        FROM public.security_audit ORDER BY id DESC LIMIT 100
+        """));
+    return "dav-audit";
+  }
+
   @GetMapping("/security/credentials/new")
   public String create(Authentication auth, Model model, HttpServletResponse response) {
     RecentAuthentication.requireMfa(auth);

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Security events')}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header}"></header>
+<main tabindex="-1" id="main">
+  <h1>Security events</h1>
+  <p>Showing up to 100 recent events, newest first. Account and group IDs remain
+    meaningful after a rename. Older records may have no target.</p>
+  <p><a th:href="@{/admin/oauth-clients}">Manage OAuth clients</a></p>
+  <div class="table-scroll" tabindex="0" role="region" aria-labelledby="events">
+    <table>
+      <caption id="events">Recent security events</caption>
+      <thead><tr>
+        <th scope="col">Time</th><th scope="col">Action</th><th scope="col">Result</th>
+        <th scope="col">Actor ID</th><th scope="col">Target</th><th scope="col">Related account ID</th>
+      </tr></thead>
+      <tbody>
+        <tr th:each="event : ${events}">
+          <td th:text="${event.occurred_at}"></td>
+          <td th:text="${event.action}"></td>
+          <td th:text="${event.outcome}"></td>
+          <td th:text="${event.account_id}"></td>
+          <td><span th:text="${event.target_type}"></span> <span th:text="${event.target_id}"></span></td>
+          <td th:text="${event.related_account_id}"></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body></html>
