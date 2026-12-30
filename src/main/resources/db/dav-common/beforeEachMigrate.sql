@@ -17,6 +17,11 @@ BEGIN
     FOR spec IN SELECT * FROM (VALUES
         ('security_audit','security_audit_outcome_check',
          $ddl$outcome varchar(12) NOT NULL CHECK (outcome IN ('SUCCESS','FAILURE','THROTTLED'))$ddl$),
+        ('security_audit','security_audit_target',
+         $ddl$target_type varchar(16), target_id uuid, related_account_id uuid,
+         CHECK ((target_type IS NULL AND target_id IS NULL AND related_account_id IS NULL)
+           OR (target_type IS NOT NULL AND target_type IN ('ACCOUNT','GROUP') AND target_id IS NOT NULL
+               AND (related_account_id IS NULL OR target_type='GROUP')))$ddl$),
         ('webauthn_ceremonies','webauthn_ceremonies_purpose_check',
          $ddl$purpose varchar(12) NOT NULL CHECK (purpose IN ('AUTHENTICATE','REGISTER'))$ddl$)
     ) AS checks(table_name, check_name, declaration)
