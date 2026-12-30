@@ -1,0 +1,4 @@
+Runtime dependencies are resolved separately through Maven. This library
+does not bundle third-party JARs. See the generated CycloneDX SBOM for the
+resolved dependency versions and declared licenses. JDBC schema adaptations
+are described in META-INF/licenses/spring-derived-schemas.txt.

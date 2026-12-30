@@ -1,0 +1,36 @@
+name: verify
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  library:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3
+        with:
+          persist-credentials: false
+      - run: bash scripts/install-ci-jdk.sh
+      - name: Test migrations and stage the verified runtime library
+        run: |
+          docker info > /dev/null
+          ./mvnw -B -ntp -Dmaven.repo.local="$RUNNER_TEMP/cache" clean deploy \
+            -DaltDeploymentRepository="stage::file://$RUNNER_TEMP/stage"
+          cd "$RUNNER_TEMP/stage"
+          find org -type f -print0 | sort -z | xargs -0 sha256sum | tee SHA256SUMS
+          echo "$GITHUB_SHA" > SOURCE
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+        with:
+          name: staged-maven-${{ github.sha }}
+          path: ${{ runner.temp }}/stage/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+        if: always()
+        with:
+          name: verification
+          path: |
+            target/surefire-reports/
+            target/failsafe-reports/
+            target/*.cdx.json
+            target/classes/META-INF/sbom/
+          if-no-files-found: error

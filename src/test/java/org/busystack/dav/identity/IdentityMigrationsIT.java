@@ -1,0 +1,104 @@
+package org.busystack.dav.identity;
+
+import static org.assertj.core.api.Assertions.*;
+
+import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import org.busystack.dav.testing.LoopbackContainers;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+@Testcontainers
+class IdentityMigrationsIT {
+  @Container static final PostgreSQLContainer POSTGRES = LoopbackContainers.postgres();
+  private DriverManagerDataSource db;
+  private JdbcTemplate jdbc;
+
+  @BeforeEach
+  void isolatedDatabase() {
+    String name = "migration_" + UUID.randomUUID().toString().replace("-", "");
+    var admin = new DriverManagerDataSource(
+        POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+    new JdbcTemplate(admin).execute("CREATE DATABASE " + name);
+    db = new DriverManagerDataSource(
+        "jdbc:postgresql://" + POSTGRES.getHost() + ":" + POSTGRES.getFirstMappedPort() + "/" + name,
+        POSTGRES.getUsername(), POSTGRES.getPassword());
+    jdbc = new JdbcTemplate(db);
+  }
+
+  void migrate() {
+    IdentityMigrations.migrate(db, () -> {}, () -> {});
+  }
+
+  void legacy(int version) {
+    Flyway.configure().dataSource(db).locations("classpath:legacy")
+        .target(Integer.toString(version)).load().migrate();
+  }
+
+  UUID provision() {
+    UUID id = UUID.randomUUID();
+    jdbc.update("INSERT INTO public.accounts(id,username,display_name) VALUES (?,'alice','Alice')", id);
+    return id;
+  }
+
+  @Test
+  void concurrentFreshInstallAndRestart() throws Exception {
+    try (var workers = Executors.newFixedThreadPool(2)) {
+      var first = workers.submit(this::migrate);
+      var second = workers.submit(this::migrate);
+      first.get(60, TimeUnit.SECONDS);
+      second.get(60, TimeUnit.SECONDS);
+    }
+    var id = provision();
+    migrate();
+    assertThat(jdbc.queryForObject("SELECT id FROM public.dav_principals", UUID.class)).isEqualTo(id);
+    assertThat(jdbc.queryForObject("SELECT initialized FROM public.installation_state", Boolean.class)).isTrue();
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM dav_common_migrations.flyway_schema_history WHERE version='1' AND success", Integer.class)).isOne();
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {9, 19})
+  void adoptAndPreserveDomainHooks(int version) {
+    legacy(version);
+    UUID id = provision();
+    UUID epoch = jdbc.queryForObject("SELECT security_epoch FROM public.accounts", UUID.class);
+    jdbc.update("INSERT INTO public.dav_credentials(id,account_id,label,verifier,expires_at) VALUES(gen_random_uuid(),?,'test','fixture',now()+interval '1 day')", id);
+    IdentityMigrations.migrate(db, () -> legacy(19), () -> {});
+    migrate();
+    assertThat(jdbc.queryForObject("SELECT security_epoch FROM public.accounts WHERE id=?", UUID.class, id)).isEqualTo(epoch);
+    assertThat(jdbc.queryForObject("SELECT verifier FROM public.dav_credentials WHERE account_id=?", String.class, id)).isEqualTo("fixture");
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM pg_trigger WHERE tgname='dav_group_membership_changed' AND tgenabled='O'", Integer.class)).isOne();
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM public.flyway_schema_history WHERE success", Integer.class)).isEqualTo(19);
+  }
+
+  @Test
+  void partialFailureCanBeCorrectedBeforeRetry() {
+    jdbc.execute("CREATE TABLE public.accounts(id text)");
+    assertThatThrownBy(this::migrate).hasStackTraceContaining("accounts.id incompatible");
+    assertThat(jdbc.queryForObject("SELECT to_regclass('public.dav_credentials')::text", String.class)).isNull();
+    jdbc.execute("DROP TABLE public.accounts");
+    migrate();
+    provision();
+  }
+
+  @Test
+  void reportMissingIndexTriggerAndConstraintTogether() {
+    legacy(19);
+    jdbc.execute("DROP INDEX public.dav_credentials_account");
+    jdbc.execute("ALTER TABLE public.accounts DISABLE TRIGGER dav_account_principal");
+    jdbc.execute("ALTER TABLE public.accounts DROP CONSTRAINT accounts_principal_fk");
+    assertThatThrownBy(this::migrate)
+        .hasStackTraceContaining("index dav_credentials_account missing")
+        .hasStackTraceContaining("accounts.dav_account_principal incompatible")
+        .hasStackTraceContaining("accounts.accounts_principal_fk missing");
+  }
+}
