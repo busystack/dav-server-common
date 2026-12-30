@@ -74,3 +74,32 @@ separate Digest issuance with a single-use intent and recent local MFA.
 SpringDigestIT exercises this configuration with a TLS proxy and a local PKCE
 grant seeded after the interactive step. Production browser sign-in and replicated
 Digest require separate verification.
+
+## Promotion procedure
+
+The selected release route is GitHub Packages at
+`https://maven.pkg.github.com/busystack/dav-server-common`. No anonymous
+Central publication is configured. GitHub Packages requires authenticated
+Maven reads, including for public packages. Provide credentials for the
+server ID `busystack-release` using a private Maven settings file, with
+package read access for consumers and package write access only for the
+release operator. See the [GitHub Maven registry guide](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-apache-maven-registry).
+Use the same authorized release identity with gh to check existing versions.
+
+In a clean checkout, run `python3 scripts/promote-common.py /absolute/stage`
+to rehearse against a fresh private file repository. CI uses this mode.
+It verifies the source, direct Maven coordinates, checksums and POM,
+deploys the exact JAR, POM and CycloneDX attachment, and resolves them
+through another empty Maven cache. Record the inventory digest and the
+artifact archive digest with the source revision. No build lifecycle
+runs during promotion.
+
+After owner approval and integration, qualify the final revision and tag
+that exact commit with its immutable version tag. If the revision or bytes
+change, repeat acceptance. From that clean tagged checkout, append
+`--publish-github --approved-inventory SHA256` to the rehearsal command,
+substituting the separately approved SHA-256 of SHA256SUMS. To verify an
+existing version without uploading, use `--verify-github` with the same
+inventory option. Stop on any mismatch, including a partial upload. Never
+replace an existing artifact. Unset BUSYSTACK_DAV_STAGE and independently
+requalify each server against the registry before releasing any server.

@@ -19,6 +19,8 @@ jobs:
           cd "$RUNNER_TEMP/stage"
           find org -type f -print0 | sort -z | xargs -0 sha256sum | tee SHA256SUMS
           echo "$GITHUB_SHA" > SOURCE
+      - name: Rehearse promotion and independent clean resolution without rebuilding
+        run: python3 scripts/promote-common.py "$RUNNER_TEMP/stage"
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         with:
           name: staged-maven-${{ github.sha }}
