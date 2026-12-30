@@ -53,6 +53,29 @@ public final class PrincipalDirectory {
     }
   }
 
+  /** Resolve a known URL for a new grant without making the whole directory searchable. */
+  public UUID grantTarget(String href, java.net.URI base) {
+    try {
+      String raw = DavUris.rawPath(href,base);
+      String prefix = java.net.URI.create(collection).getRawPath();
+      if (!raw.startsWith(prefix)) return null;
+      String segment=raw.substring(prefix.length());
+      if (segment.endsWith("/")) segment=segment.substring(0,segment.length()-1);
+      String name = DavUris.decode(segment);
+      UUID id=UUID.fromString(name);
+      if (!id.toString().equals(name)) return null;
+      var rows=db.queryForList("SELECT id FROM public.accounts WHERE id=? AND enabled FOR SHARE",UUID.class,id);
+      if (!rows.isEmpty()) return id;
+      load();
+      return groups.containsKey(id) ? id : null;
+    } catch (IllegalArgumentException malformed) {
+      return null;
+    } catch (DavException failure) {
+      if (failure.status()==400 || failure.status()==403) return null;
+      throw failure;
+    }
+  }
+
   private void load() {
     if (visible != null) return;
     var ids = new LinkedHashSet<>(grants);
@@ -196,7 +219,8 @@ public final class PrincipalDirectory {
     load();
     var result = new LinkedHashSet<UUID>();
     if (is(report,DAV,"acl-principal-prop-set")) {
-      result.addAll(acl);
+      if (directory && principal!=null) result.add(require(principal).owner);
+      else result.addAll(acl);
     } else if (is(report,DAV,"principal-property-search")) {
       var searches = children(report,DAV,"property-search");
       if (searches.isEmpty()) throw new DavException(400,null);

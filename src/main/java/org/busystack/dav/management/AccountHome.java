@@ -111,6 +111,48 @@ public class AccountHome {
     return "redirect:/security/credentials";
   }
 
+  private UUID administrator(Authentication auth) {
+    RecentAuthentication.requireMfa(auth);
+    var viewer = sessions.assertForReset(auth);
+    if (!accounts.find(viewer.id()).administrator())
+      throw new org.springframework.security.access.AccessDeniedException("Administrator required");
+    return viewer.id();
+  }
+
+  @PostMapping("/admin/groups")
+  @Transactional
+  public String createGroup(Authentication auth, @RequestParam String name,
+      org.springframework.web.servlet.mvc.support.RedirectAttributes flash) {
+    UUID actor = administrator(auth);
+    if (!FormValidation.displayName(name)) throw new IllegalArgumentException("Invalid group name");
+    UUID group = UUID.randomUUID();
+    jdbc.update("INSERT INTO public.sharing_groups(id,name,created_by) VALUES (?,?,?)",group,name,actor);
+    audit.targeted(actor, SecurityAudit.Action.GROUP_CREATED, SecurityAudit.Outcome.SUCCESS,
+        SecurityAudit.TargetType.GROUP, group, null);
+    flash.addFlashAttribute("createdGroup",group);
+    return "redirect:/admin";
+  }
+
+  @PostMapping("/admin/groups/members")
+  @Transactional
+  public String membership(Authentication auth, @RequestParam UUID group, @RequestParam String username,
+      @RequestParam String operation) {
+    UUID actor = administrator(auth);
+    if (jdbc.queryForList("SELECT id FROM public.sharing_groups WHERE id=? FOR UPDATE",
+        UUID.class,group).isEmpty()) throw new IllegalArgumentException("Unknown group");
+    var user = accounts.find(username);
+    boolean add = operation.equals("add");
+    if (user==null || (add && !user.enabled()) || (!add && !operation.equals("remove")))
+      throw new IllegalArgumentException("Invalid membership");
+    int changed = jdbc.update(add
+        ? "INSERT INTO public.sharing_group_members(group_id,account_id) VALUES (?,?) ON CONFLICT DO NOTHING"
+        : "DELETE FROM public.sharing_group_members WHERE group_id=? AND account_id=?", group, user.id());
+    if (changed==1)
+      audit.targeted(actor, add ? SecurityAudit.Action.GROUP_MEMBER_ADDED : SecurityAudit.Action.GROUP_MEMBER_REMOVED,
+          SecurityAudit.Outcome.SUCCESS, SecurityAudit.TargetType.GROUP, group,user.id());
+    return "redirect:/admin?membership";
+  }
+
   @PostMapping("/admin/accounts/disable")
   @Transactional
   public String disable(Authentication auth, @RequestParam String username,

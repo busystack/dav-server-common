@@ -55,6 +55,21 @@
     <label>Initial password <input type="password" autocomplete="new-password" name="password" required minlength="14"></label>
     <button>Create account</button>
   </form>
+  <h2>Sharing groups</h2>
+  <p th:if="${createdGroup != null}" role="status">Group created. Group ID <code th:text="${createdGroup}"></code></p>
+  <form method="post" th:action="@{/admin/groups}">
+    <label>Group name <input name="name" required maxlength="200"></label>
+    <button>Create group</button>
+  </form>
+  <p th:if="${param.membership}" role="status">Membership saved.</p>
+  <form method="post" th:action="@{/admin/groups/members}">
+    <label>Group ID <input name="group" required maxlength="36"></label>
+    <label>Username <input name="username" required maxlength="64"></label>
+    <label>Membership <select name="operation">
+      <option value="add">Add member</option><option value="remove">Remove member</option>
+    </select></label>
+    <button>Save membership</button>
+  </form>
   <h2>Disable an account</h2>
   <p th:if="${param.disabled}" role="status">Account disabled.</p>
   <form method="post" th:action="@{/admin/accounts/disable}">
