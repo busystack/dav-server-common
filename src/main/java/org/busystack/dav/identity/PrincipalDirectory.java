@@ -192,6 +192,88 @@ public final class PrincipalDirectory {
       for (var member : visible.keySet()) describe(parent,member,selection,0);
   }
 
+  /** RFC 3744 §9.3. The domain supplies only authorized members, excluding the collection itself. */
+  public MemberMatch memberMatch(Element report, List<String> depths) {
+    if (!is(report,DAV,"principal-match") || ExpandProperty.depth(depths)!=0)
+      throw new DavException(400,null);
+    var self = child(report,DAV,"self");
+    var property = child(report,DAV,"principal-property");
+    if ((self==null)==(property==null) || self!=null && !children(self).isEmpty()
+        || property!=null && children(property).size()!=1) throw new DavException(400,null);
+    var prop = child(report,DAV,"prop");
+    if (prop!=null && children(report).indexOf(prop)<children(report).indexOf(
+        self!=null ? self : property)) throw new DavException(400,null);
+    load();
+    return new MemberMatch(report,property==null ? null : name(children(property).getFirst()));
+  }
+
+  public final class MemberMatch {
+    private final Element request;
+    private final Element probe;
+    private final QName key;
+    private final Set<UUID> identities = new HashSet<>();
+    private int visited;
+
+    private MemberMatch(Element request, QName key) {
+      this.request = request;
+      this.key = key;
+      identities.add(actor);
+      groups.forEach((id,members) -> { if (members.contains(actor)) identities.add(id); });
+      probe = add(document(),d("propfind"));
+      if (key!=null) add(add(probe,d("prop")),key);
+    }
+
+    public boolean self() { return key==null; }
+
+    private boolean matches(String value) {
+      try {
+        var id = target(DavUris.rawPath(value,java.net.URI.create(collection)));
+        return id!=null && identities.contains(id);
+      } catch (DavException e) {
+        if (e.status()==400 || e.status()==403 || e.status()==404) return false;
+        throw e;
+      }
+    }
+
+    // Use the ordinary property resolver, including its live/dead property and visibility policy.
+    private boolean accepts(java.util.function.BiConsumer<Element,Element> render) {
+      var holder = add(document(),d("multistatus"));
+      render.accept(holder,probe);
+      var response = required(holder,DAV,"response");
+      for (var stat : children(response,DAV,"propstat")) {
+        if (!scalarText(required(stat,DAV,"status")).startsWith("HTTP/1.1 200 ")) continue;
+        var value = child(required(stat,DAV,"prop"),key.getNamespaceURI(),key.getLocalPart());
+        if (value!=null) for (var href : children(value,DAV,"href"))
+          if (children(href).isEmpty() && matches(href.getTextContent())) return true;
+      }
+      return false;
+    }
+
+    public void member(Element parent,String url,java.util.function.BiConsumer<Element,Element> render) {
+      if (!self()) visit(parent,url,null,render);
+    }
+
+    private void visit(Element parent,String url,UUID id,java.util.function.BiConsumer<Element,Element> render) {
+      if (++visited>10000) throw limit();
+      if (self() ? !identities.contains(id) : !accepts(render)) return;
+      if (child(request,DAV,"prop")!=null) render.accept(parent,request);
+      else {
+        var response = add(parent,d("response"));
+        text(response,d("href"),url);
+        text(response,d("status"),"HTTP/1.1 200 OK");
+      }
+    }
+
+    /** Include this directory's visible principals only when it is inside the requested tree. */
+    public void principals(Element root) {
+      for (UUID id : visible.keySet()) principal(root,id);
+    }
+
+    private void principal(Element root,UUID id) {
+      visit(root,href(id),id,(parent,selection) -> describe(parent,id,selection,0));
+    }
+  }
+
   public static boolean handles(Element report) {
     return REPORTS.contains(name(report)) && !is(report,DAV,"expand-property");
   }
@@ -235,25 +317,12 @@ public final class PrincipalDirectory {
         result.removeIf(id -> !visible.get(id).label.toLowerCase(Locale.ROOT).contains(match));
       }
     } else if (is(report,DAV,"principal-match") && directory) {
-      var self = child(report,DAV,"self");
-      var property = child(report,DAV,"principal-property");
-      if ((self==null)==(property==null)) throw new DavException(400,null);
+      var match = memberMatch(report,depths);
       if (principal!=null) {
-        if (self==null || !require(principal).group) throw new DavException(403,d("supported-report"));
-        if (groups.get(principal).contains(actor)) result.add(actor);
-      } else {
-        var matches = new HashSet<UUID>();
-        matches.add(actor);
-        groups.forEach((group,users) -> { if (users.contains(actor)) matches.add(group); });
-        if (property!=null && children(property).size()!=1) throw new DavException(400,null);
-        for (var p : visible.values()) {
-          if (self!=null) { if (matches.contains(p.id)) result.add(p.id); continue; }
-          var prop = children(property).getFirst();
-          if ((is(prop,DAV,"owner") && matches.contains(p.owner)) ||
-              (is(prop,DAV,"principal-URL") && matches.contains(p.id)) ||
-              is(prop,DAV,"current-user-principal")) result.add(p.id);
-        }
-      }
+        if (!match.self() || !require(principal).group) throw new DavException(403,d("supported-report"));
+        match.principal(root,principal);
+      } else match.principals(root);
+      return new Result(207,root);
     } else throw new DavException(403,d("supported-report"));
     for (var id : result) {
       if (child(report,DAV,"prop")!=null) describe(root,id,report,0);

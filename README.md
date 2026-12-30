@@ -55,6 +55,13 @@ all effective lock and synchronization tokens. Evaluate ordinary HTTP conditions
 against the committed representation using `HttpConditions`. `DavXml` is bounded
 and intended for control messages. Stream file bytes separately.
 
+Use `PrincipalDirectory.memberMatch` for RFC 3744 §9.3 on a domain collection.
+Traverse only the authorized descendants. Supply their ordinary property
+renderer so matching sees the same hrefs as PROPFIND. A self match on a
+group returns the group when the current account belongs to it. Matching
+never fetches an external URL. The principal scope and member traversal
+each reject more than 10,000 entries with 507.
+
 ## Digest integration prototype
 
 `DavDigest.install` explicitly attaches Tomcat's Digest authenticator and Realm

@@ -1,6 +1,7 @@
 package org.busystack.dav.identity;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.busystack.dav.protocol.DavXml.*;
 
 import java.util.UUID;
 import java.util.concurrent.Executors;
@@ -76,6 +77,46 @@ class IdentityMigrationsIT {
     assertThat(changed.body().getTextContent()).contains("Alice").doesNotContain("Bob","Team","Unrelated");
     assertThatThrownBy(() -> next.target("/team/principals/"+member+"/"))
         .isInstanceOf(org.busystack.dav.protocol.DavException.class);
+  }
+
+  @Test
+  void memberMatchesUseLocalPrincipalPropertiesAndReturnTheGroupItself() {
+    migrate();
+    UUID user=provision(), group=UUID.randomUUID();
+    jdbc.update("INSERT INTO public.sharing_groups(id,name,created_by) VALUES (?,'Team',?)",group,user);
+    jdbc.update("INSERT INTO public.sharing_group_members(group_id,account_id) VALUES (?,?)",group,user);
+    String base="https://localhost/team/principals/";
+    var directory=new PrincipalDirectory(jdbc,user,base,java.util.Set.of(),id->java.util.Map.of());
+    var self=parse("""
+        <principal-match xmlns="DAV:"><self/><prop><displayname/></prop></principal-match>
+        """.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    var direct=directory.report(self,java.util.List.of(),true,group,java.util.Set.of(),null);
+    assertThat(direct.body().getTextContent()).contains("Team",base+group+"/").doesNotContain("Alice");
+    var request=parse("""
+        <principal-match xmlns="DAV:" xmlns:x="urn:example">
+          <principal-property><x:manager/></principal-property><prop><displayname/></prop>
+        </principal-match>
+        """.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    assertThatThrownBy(()->directory.memberMatch(request,java.util.List.of("1")))
+        .isInstanceOf(org.busystack.dav.protocol.DavException.class);
+    var match=directory.memberMatch(request,java.util.List.of("0"));
+    var multi=add(document(),d("multistatus"));
+    for(String value:java.util.List.of(base+user+"/","/team/principals/"+group+"/",
+        "https://external.invalid/team/principals/"+user+"/",base+UUID.randomUUID()+"/")) {
+      match.member(multi,value,(parent,selection)->{
+        var response=add(parent,d("response"));
+        text(response,d("href"),value);
+        var stat=add(response,d("propstat"));
+        var prop=add(stat,d("prop"));
+        var key=name(children(required(selection,DAV,"prop")).getFirst());
+        if(key.equals(d("displayname")))text(prop,key,"Selected");
+        else text(add(prop,key),d("href"),value);
+        text(stat,d("status"),"HTTP/1.1 200 OK");
+      });
+    }
+    assertThat(children(multi)).hasSize(2);
+    assertThat(multi.getTextContent()).contains(user.toString(),group.toString(),"Selected")
+        .doesNotContain("external.invalid");
   }
 
   @Test
