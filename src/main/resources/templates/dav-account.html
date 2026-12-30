@@ -21,6 +21,14 @@
     <label>Lifetime in days <input type="number" name="days" min="1" max="365" value="90" required></label>
     <button>Create application password</button>
   </form>
+  <form th:if="${digestIntent != null}" method="post" th:action="@{/credentials/digest}">
+    <h3>Digest over HTTPS</h3>
+    <p>Use the separate login name and password with a client that supports SHA-256.</p>
+    <input type="hidden" name="intent" th:value="${digestIntent}">
+    <label>Device name <input name="label" required maxlength="100"></label>
+    <label>Lifetime in days <input type="number" name="days" min="1" max="365" value="90" required></label>
+    <button>Create Digest credential</button>
+  </form>
   <form th:each="entry : ${passwords}" method="post" th:action="@{/credentials/{id}/revoke(id=${entry.id})}">
     <strong th:text="${entry.label}"></strong>
     <span>Expires <time th:text="${entry.expires_at}"></time></span>

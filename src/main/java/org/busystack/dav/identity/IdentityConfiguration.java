@@ -14,6 +14,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties({DeploymentProperties.class, OidcProperties.class})
 @Import({
+  org.busystack.dav.security.DigestConfiguration.class,
   org.busystack.dav.account.AccountService.class,
   org.busystack.dav.account.BootstrapAdministrator.class,
   org.busystack.dav.account.InitializationController.class,

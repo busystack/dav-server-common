@@ -69,7 +69,8 @@ public class SecurityConfiguration {
       org.springframework.beans.factory.ObjectProvider<
               org.springframework.security.oauth2.server.resource.introspection
                   .OpaqueTokenIntrospector>
-          introspectors)
+          introspectors,
+      org.springframework.beans.factory.ObjectProvider<DavDigest> digest)
       throws Exception {
     AuthenticationProvider provider =
         new AuthenticationProvider() {
@@ -110,6 +111,8 @@ public class SecurityConfiguration {
     http.addFilterBefore(
         new DavOriginFilter(deployment),
         org.springframework.security.web.authentication.www.BasicAuthenticationFilter.class);
+    digest.ifAvailable(valve -> http.addFilterBefore(new DigestAuthenticationFilter(valve),
+        org.springframework.security.web.authentication.www.BasicAuthenticationFilter.class));
     var introspector = introspectors.getIfAvailable();
     if (introspector != null)
       http.oauth2ResourceServer(

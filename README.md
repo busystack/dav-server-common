@@ -66,3 +66,11 @@ because nonce state is local. Restart requires a new challenge.
 `DavDigestIT` requires curl with Digest support, the JDK keytool, Docker and
 loopback TLS. It checks Tomcat routing and servlet preauthentication. Its
 downstream sentinel does not qualify Spring Basic, OAuth or reverse proxy behavior.
+
+Applications importing IdentityConfiguration can set busystack.dav.digest-enabled=true
+with server.ssl.enabled=true. A reverse proxy must use HTTPS to Tomcat and preserve
+the raw path, configured context and query. The standard account page then offers
+separate Digest issuance with a single-use intent and recent local MFA.
+SpringDigestIT exercises this configuration with a TLS proxy and a local PKCE
+grant seeded after the interactive step. Production browser sign-in and replicated
+Digest require separate verification.

@@ -22,6 +22,8 @@ import org.springframework.web.bind.annotation.*;
 public class AccountHome {
   private static final String PURPOSE = "dav-basic";
   private final AccountService accounts;
+  private final org.busystack.dav.security.DigestCredentials digests;
+  private final boolean digestEnabled;
   private final SessionSecurity sessions;
   private final SecurityAudit audit;
   private final IssuanceIntents intents;
@@ -29,7 +31,11 @@ public class AccountHome {
   private final JdbcTemplate jdbc;
 
   public AccountHome(AccountService accounts, SessionSecurity sessions, SecurityAudit audit,
-      IssuanceIntents intents, DeploymentProperties deployment, JdbcTemplate jdbc) {
+      IssuanceIntents intents, DeploymentProperties deployment, JdbcTemplate jdbc,
+      org.busystack.dav.security.DigestCredentials digests,
+      org.springframework.beans.factory.ObjectProvider<org.busystack.dav.security.DavDigest> valve) {
+    this.digests = digests;
+    this.digestEnabled = valve.getIfAvailable() != null;
     this.accounts = accounts;
     this.sessions = sessions;
     this.audit = audit;
@@ -41,6 +47,7 @@ public class AccountHome {
   @GetMapping({"/", "/security", "/connections", "/security/credentials", "/admin"})
   public String overview(Authentication auth, Model model) {
     var viewer = sessions.assertCurrent(auth);
+    model.addAttribute("digestEnabled", digestEnabled);
     model.addAttribute("endpoint", deployment.davRoot());
     model.addAttribute("passwords", jdbc.queryForList("""
         SELECT id,label,expires_at FROM public.dav_credentials
@@ -55,6 +62,27 @@ public class AccountHome {
     RecentAuthentication.requireMfa(auth);
     IssuancePages.protect(response);
     model.addAttribute("intent", intents.prepare(auth, IssuanceIntents.Purpose.APPLICATION_PASSWORD, PURPOSE).id());
+    if (digestEnabled) model.addAttribute("digestIntent",
+        intents.prepare(auth, IssuanceIntents.Purpose.APPLICATION_PASSWORD, "dav-digest").id());
+    return overview(auth, model);
+  }
+
+  @PostMapping("/credentials/digest")
+  @Transactional
+  public String digest(Authentication auth, @RequestParam UUID intent, @RequestParam String label,
+      @RequestParam int days, Model model, HttpServletResponse response) {
+    RecentAuthentication.requireMfa(auth);
+    IssuancePages.protect(response);
+    if (!digestEnabled) throw new org.springframework.security.access.AccessDeniedException("Digest disabled");
+    var viewer = sessions.assertForReset(auth);
+    var claim = intents.claim(viewer, intent, IssuanceIntents.Purpose.APPLICATION_PASSWORD, "dav-digest");
+    if (claim.consumed()) return "redirect:/security/credentials";
+    if (days < 1 || days > 365) throw new IllegalArgumentException("Invalid lifetime");
+    var credential = digests.issue(viewer.id(), label, Instant.now().plusSeconds(days * 86400L));
+    audit.record(viewer.id(), SecurityAudit.Action.APPLICATION_PASSWORD_ISSUED, SecurityAudit.Outcome.SUCCESS, null);
+    intents.consume(claim, credential.id());
+    model.addAttribute("issued", new AccountService.IssuedCredential(credential.id(), credential.login(),
+        credential.secret(), credential.expiresAt()));
     return overview(auth, model);
   }
 
