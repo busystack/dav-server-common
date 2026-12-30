@@ -79,8 +79,10 @@ public class SecurityConfiguration {
             if (!accounts.verifyDav(auth.getName(), String.valueOf(auth.getCredentials())))
               throw new BadCredentialsException("Invalid DAV credential");
             var account = accounts.find(auth.getName());
-            return UsernamePasswordAuthenticationToken.authenticated(
+            var verified = UsernamePasswordAuthenticationToken.authenticated(
                 account.id().toString(), null, List.of(new SimpleGrantedAuthority("DAV")));
+            verified.setDetails(java.util.UUID.fromString(String.valueOf(auth.getCredentials()).substring(0, 36)));
+            return verified;
           }
 
           @Override
@@ -88,7 +90,7 @@ public class SecurityConfiguration {
             return UsernamePasswordAuthenticationToken.class.isAssignableFrom(type);
           }
         };
-    http.securityMatcher("/dav/**")
+    http.securityMatcher(profile.clientPatterns())
         .authenticationManager(
             new org.springframework.security.authentication.ProviderManager(provider))
         .authorizeHttpRequests(auth -> auth.anyRequest().hasAuthority("DAV"))

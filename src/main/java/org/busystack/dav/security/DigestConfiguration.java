@@ -14,8 +14,8 @@ import org.springframework.context.annotation.Lazy;
 @ConditionalOnProperty(name = "busystack.dav.digest-enabled", havingValue = "true")
 public class DigestConfiguration {
   @Bean
-  DavDigest davDigest(@Lazy DigestCredentials credentials) {
-    return new DavDigest(credentials, path -> path.equals("/dav") || path.startsWith("/dav/"));
+  DavDigest davDigest(@Lazy DigestCredentials credentials, DavProfile profile) {
+    return new DavDigest(credentials, profile::isClientPath);
   }
 
   @Bean

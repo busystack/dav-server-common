@@ -83,7 +83,7 @@ class SpringDigestIT {
   static class Application {
     @Bean
     DavProfile davProfile() {
-      return new DavProfile(Set.of("GET","POST","OPTIONS","HEAD"), Set.of());
+      return new DavProfile(Set.of("GET","POST","OPTIONS","HEAD"), Set.of(), Set.of("/api/v1"));
     }
     @Bean
     org.springframework.boot.flyway.autoconfigure.FlywayMigrationStrategy migration(javax.sql.DataSource db) {
@@ -93,7 +93,7 @@ class SpringDigestIT {
 
   @RestController
   static class Probe {
-    @GetMapping("/dav/probe/{name}")
+    @GetMapping({"/dav/probe/{name}", "/api/v1/probe/{name}"})
     String identity(Principal principal) { return principal.getName(); }
   }
   @Autowired DigestCredentials digests;
@@ -158,6 +158,14 @@ class SpringDigestIT {
       assertThat(curl(url, issued)).isEqualTo(account + " 200");
       for (String header : List.of(password, bearer)) {
         var response = http.send(HttpRequest.newBuilder(URI.create(url))
+            .header("Authorization", header).build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).isEqualTo(account.toString());
+      }
+      var api = base() + "/api/v1/probe/value";
+      assertThat(curl(api, issued)).isEqualTo(account + " 200");
+      for (String header : List.of(password, bearer)) {
+        var response = http.send(HttpRequest.newBuilder(URI.create(api))
             .header("Authorization", header).build(), HttpResponse.BodyHandlers.ofString());
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(response.body()).isEqualTo(account.toString());
