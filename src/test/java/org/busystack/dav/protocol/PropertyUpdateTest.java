@@ -17,7 +17,7 @@ class PropertyUpdateTest {
   @Test void replayInOrderPreservesNamespaceAndLanguage(){
     var update=request("<set><prop><p:name>old</p:name></prop></set>"+
         "<remove><prop><p:name/></prop></remove><set><prop><p:name><p:x/>new</p:name></prop></set>");
-    var stored=update.apply(Map.of());
+    var stored=PropertyUpdate.decode(PropertyUpdate.encode(update.apply(Map.of())));
     var root=parse(stored.get(new QName("urn:x","name")));
     assertThat(root.getTextContent()).isEqualTo("new");
     assertThat(child(root,"urn:x","x")).isNotNull();

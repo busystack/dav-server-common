@@ -61,6 +61,32 @@ public final class PropertyUpdate {
     return updated;
   }
 
+  /** Store a complete bounded property set without flattening XML attributes or mixed content. */
+  public static byte[] encode(Map<QName,byte[]> values) {
+    if (values.isEmpty()) return null;
+    var props=add(document(),d("prop"));
+    for (var entry:values.entrySet()) {
+      var value=parse(entry.getValue());
+      if (!entry.getKey().equals(name(value))) throw new IllegalArgumentException("Property name mismatch");
+      appendCopy(props,value);
+    }
+    byte[] stored=bytes(props.getOwnerDocument());
+    if (stored.length>MAX_REQUEST) throw new DavException(507,null);
+    parse(stored);
+    return stored;
+  }
+
+  public static Map<QName,byte[]> decode(byte[] bytes) {
+    var result=new LinkedHashMap<QName,byte[]>();
+    if (bytes==null) return result;
+    var props=parse(bytes);
+    if (!is(props,DAV,"prop")) throw new IllegalStateException("Invalid stored property set");
+    for (var value:children(props))
+      if (result.put(name(value),propertyBytes(value))!=null)
+        throw new IllegalStateException("Duplicate stored property");
+    return result;
+  }
+
   public byte[] response(String href) {
     var root=add(document(),d("multistatus"));
     var target=add(root,d("response"));
