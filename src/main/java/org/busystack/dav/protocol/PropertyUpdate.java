@@ -1,0 +1,81 @@
+package org.busystack.dav.protocol;
+
+import static org.busystack.dav.protocol.DavXml.*;
+import java.util.*;
+import java.util.function.Predicate;
+import javax.xml.namespace.QName;
+import org.w3c.dom.Element;
+
+/** RFC 4918 ordered edits. Apply the result only after validation in the caller's transaction. */
+public final class PropertyUpdate {
+  public record Edit(QName name, byte[] xml) {
+    public boolean remove() { return xml == null; }
+  }
+
+  private final List<Edit> edits;
+  private final Map<QName,Integer> statuses;
+  private PropertyUpdate(List<Edit> edits, Map<QName,Integer> statuses) {
+    this.edits=List.copyOf(edits);
+    this.statuses=Collections.unmodifiableMap(new LinkedHashMap<>(statuses));
+  }
+
+  public static PropertyUpdate parseRequest(Element request, Predicate<QName> protectedName) {
+    if (!is(request,DAV,"propertyupdate")) throw new DavException(400,null);
+    var changes=new ArrayList<Edit>();
+    var results=new LinkedHashMap<QName,Integer>();
+    for (var action:children(request)) {
+      boolean remove=is(action,DAV,"remove");
+      if (!remove&&!is(action,DAV,"set") || children(action).size()!=1)
+        throw new DavException(400,null);
+      var props=children(required(action,DAV,"prop"));
+      if (props.isEmpty()) throw new DavException(400,null);
+      for (var prop:props) {
+        var key=name(prop);
+        if (remove&&(!children(prop).isEmpty()||!prop.getTextContent().isBlank()))
+          throw new DavException(400,null);
+        if (changes.size()>=256) throw new DavException(413,null);
+        changes.add(new Edit(key,remove?null:propertyBytes(prop)));
+        results.put(key,protectedName.test(key)?403:200);
+      }
+    }
+    if (changes.isEmpty()) throw new DavException(400,null);
+    if (results.containsValue(403)) results.replaceAll((key,code)->code==200?424:code);
+    return new PropertyUpdate(changes,results);
+  }
+
+  public boolean accepted(){return !statuses.containsValue(403);}
+
+  public List<Edit> edits() {
+    if (!accepted()) throw new IllegalStateException("Property update rejected");
+    return edits;
+  }
+
+  public Map<QName,byte[]> apply(Map<QName,byte[]> original) {
+    var updated=new LinkedHashMap<>(original);
+    for (var edit:edits()) {
+      if (edit.remove()) updated.remove(edit.name());
+      else updated.put(edit.name(),edit.xml());
+    }
+    if (updated.size()>256||updated.values().stream().mapToLong(value->value.length).sum()>MAX_REQUEST)
+      throw new DavException(507,null);
+    return updated;
+  }
+
+  public byte[] response(String href) {
+    var root=add(document(),d("multistatus"));
+    var target=add(root,d("response"));
+    text(target,d("href"),href);
+    for (int status:new LinkedHashSet<>(statuses.values())) {
+      var group=add(target,d("propstat"));
+      var props=add(group,d("prop"));
+      statuses.forEach((name,code)->{if(code==status)add(props,name);});
+      text(group,d("status"),switch(status) {
+        case 200 -> "HTTP/1.1 200 OK";
+        case 403 -> "HTTP/1.1 403 Forbidden";
+        default -> "HTTP/1.1 424 Failed Dependency";
+      });
+      if(status==403)add(add(group,d("error")),d("cannot-modify-protected-property"));
+    }
+    return bytes(root.getOwnerDocument());
+  }
+}
