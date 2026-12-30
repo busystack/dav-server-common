@@ -78,7 +78,8 @@ import tools.jackson.databind.json.JsonMapper;
 class SpringDigestIT {
   @org.springframework.boot.autoconfigure.EnableAutoConfiguration
   @org.springframework.context.annotation.Configuration(proxyBeanMethods = false)
-  @Import({IdentityConfiguration.class, Probe.class})
+  @Import({IdentityConfiguration.class, org.busystack.dav.management.AccountPageAdvice.class,
+      org.busystack.dav.management.AccountHome.class, Probe.class})
   static class Application {
     @Bean
     DavProfile davProfile() {
