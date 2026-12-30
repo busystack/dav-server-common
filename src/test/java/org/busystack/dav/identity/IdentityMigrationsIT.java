@@ -129,4 +129,37 @@ class IdentityMigrationsIT {
         .hasStackTraceContaining("accounts.dav_account_principal incompatible")
         .hasStackTraceContaining("accounts.accounts_principal_fk missing");
   }
+
+  @ParameterizedTest
+  @ValueSource(ints = {9, 19})
+  void adoptRestoredLegacyBackupWithoutChangingAccountState(int version) throws Exception {
+    legacy(version);
+    UUID id = provision();
+    UUID epoch = jdbc.queryForObject("SELECT security_epoch FROM public.accounts", UUID.class);
+    String original = jdbc.queryForObject("SELECT current_database()", String.class);
+    isolatedDatabase();
+    String destination = jdbc.queryForObject("SELECT current_database()", String.class);
+    var restore = POSTGRES.execInContainer("bash", "-euo", "pipefail", "-c",
+        "pg_dump -U \"$1\" -Fc \"$2\" | pg_restore -U \"$1\" -d \"$3\" --exit-on-error --single-transaction",
+        "backup", POSTGRES.getUsername(), original, destination);
+    assertThat(restore.getExitCode()).as(restore.getStderr()).isZero();
+    IdentityMigrations.migrate(db, () -> legacy(19), () -> {});
+    migrate();
+    assertThat(jdbc.queryForObject("SELECT security_epoch FROM public.accounts WHERE id=?", UUID.class, id))
+        .isEqualTo(epoch);
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM public.flyway_schema_history WHERE success", Integer.class))
+        .isEqualTo(19);
+  }
+
+  @Test
+  void rejectLookalikeRestoredConstraintWithADifferentAllowedValue() {
+    legacy(19);
+    jdbc.execute("""
+        ALTER TABLE public.security_audit DROP CONSTRAINT security_audit_outcome_check,
+          ADD CONSTRAINT security_audit_outcome_check
+          CHECK (outcome IN ('SUCCESS','FAILURE','OTHER'))
+        """);
+    assertThatThrownBy(this::migrate)
+        .hasStackTraceContaining("security_audit.security_audit_outcome_check incompatible");
+  }
 }

@@ -22,6 +22,13 @@ and browser state in public. Only Flyway's history belongs to
 from the same DDL used for fresh installation. V1 compares required object
 names, column types, defaults, nullability, collations, keys, constraints,
 indexes and common triggers. It preserves additional application hooks.
+During initial adoption of a logical PostgreSQL backup, the transactional
+beforeEachMigrate callback checks two varchar IN constraints against an
+independently deparsed and reparsed copy of their exact expected definitions.
+If PostgreSQL changed the cast syntax on restore, the callback reinstates
+and validates the original constraints. This takes table locks and reads
+the affected rows. It changes neither row values nor migration history.
+A different allowed value, missing constraint or invalid check still fails.
 Drift aborts startup. Investigate the reported object and restore the
 compatible schema from verified data before retrying. Never modify Flyway
 history to force adoption. The name `dav_identity_reference` must be free.
