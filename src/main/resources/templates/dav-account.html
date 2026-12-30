@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('My account')}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header}"></header>
+<main id="main">
+<h1>My account</h1>
+<section th:if="${issued != null}" role="status">
+  <h2>Save this application password now</h2>
+  <p>It will only be shown once. Enter it in your DAV client with the username below.</p>
+  <p>Username <code th:text="${issued.username}"></code></p>
+  <p>Application password <code th:text="${issued.secret}"></code></p>
+</section>
+<section>
+  <h2>Connect a DAV client</h2>
+  <p>Server address <code th:text="${endpoint}"></code></p>
+  <a th:if="${intent == null}" th:href="@{/security/credentials/new}">Create application password</a>
+  <form th:if="${intent != null}" method="post" th:action="@{/credentials}">
+    <input type="hidden" name="intent" th:value="${intent}">
+    <label>Device name <input name="label" required maxlength="100"></label>
+    <label>Lifetime in days <input type="number" name="days" min="1" max="365" value="90" required></label>
+    <button>Create application password</button>
+  </form>
+  <form th:each="entry : ${passwords}" method="post" th:action="@{/credentials/{id}/revoke(id=${entry.id})}">
+    <strong th:text="${entry.label}"></strong>
+    <span>Expires <time th:text="${entry.expires_at}"></time></span>
+    <button>Revoke access</button>
+  </form>
+</section>
+<section>
+  <h2>Security</h2>
+  <p><a th:href="@{/security/passkeys}">Manage passkeys</a></p>
+  <p><a th:href="@{/security/sessions}">Review sessions</a></p>
+  <p><a th:href="@{/security/recovery}">Manage recovery codes</a></p>
+  <p><a th:if="${!externallyManaged}" th:href="@{/security/password}">Change password</a></p>
+</section>
+<section th:if="${viewer != null and viewer.administrator}">
+  <h2>Create a local account</h2>
+  <form method="post" th:action="@{/admin/accounts}">
+    <label>Username <input name="username" required maxlength="64"></label>
+    <label>Display name <input name="displayName" required maxlength="200"></label>
+    <label>Initial password <input type="password" autocomplete="new-password" name="password" required minlength="14"></label>
+    <button>Create account</button>
+  </form>
+</section>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body></html>

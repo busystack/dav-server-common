@@ -166,7 +166,7 @@ public class SecurityConfiguration {
                         "/actuator/health/readiness",
                         "/error")
                     .permitAll()
-                    .requestMatchers(profile.discovery().toArray(String[]::new))
+                    .requestMatchers(request -> profile.discovery().contains(request.getServletPath()))
                     .permitAll()
                     .requestMatchers("/admin/**")
                     .hasRole("ADMIN")

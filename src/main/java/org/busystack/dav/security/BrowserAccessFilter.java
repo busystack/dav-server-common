@@ -122,6 +122,7 @@ public final class BrowserAccessFilter extends OncePerRequestFilter {
         || path.equals("/oauth/consent")
         || path.equals("/security/identities/link")
         || path.equals("/portability/verify")
+        || path.equals("/security/credentials/new")
         || path.equals("/security/passkeys/add")
         || path.startsWith("/security/passkeys/remove/")) return Admission.FRESH;
     return Admission.COMPLETED;
