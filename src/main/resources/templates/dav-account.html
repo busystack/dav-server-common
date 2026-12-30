@@ -6,7 +6,7 @@
 <main id="main">
 <h1>My account</h1>
 <section th:if="${issued != null}" role="status">
-  <h2>Save this application password now</h2>
+  <h2>Save this DAV credential now</h2>
   <p>It will only be shown once. Enter it in your DAV client with the username below.</p>
   <p>Username <code th:text="${issued.username}"></code></p>
   <p>Application password <code th:text="${issued.secret}"></code></p>
@@ -43,11 +43,14 @@
     <button>Continue to identity linking</button>
   </form>
   <p><a th:href="@{/security/passkeys}">Manage passkeys</a></p>
+  <p><a th:href="@{/oauth-grants}">Review authorized applications</a></p>
   <p><a th:href="@{/security/sessions}">Review sessions</a></p>
   <p><a th:href="@{/security/recovery}">Manage recovery codes</a></p>
   <p><a th:if="${!externallyManaged}" th:href="@{/security/password}">Change password</a></p>
 </section>
 <section th:if="${viewer != null and viewer.administrator}">
+  <h2>Application registration</h2>
+  <p><a th:href="@{/admin/oauth-clients}">Manage OAuth clients</a></p>
   <h2>Create a local account</h2>
   <form method="post" th:action="@{/admin/accounts}">
     <label>Username <input name="username" required maxlength="64"></label>

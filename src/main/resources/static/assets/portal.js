@@ -145,35 +145,6 @@ document.querySelectorAll('[data-password-policy]').forEach(form => {
   });
 });
 
-document.querySelectorAll('[data-collection-type]').forEach(form => {
-  const heading = document.getElementById('creation-title');
-  const submit = form.querySelector('button[type=submit]');
-  const titles = {VEVENT: 'Create calendar', VTODO: 'Create task list', VJOURNAL: 'Create journal'};
-  const update = () => {
-    const title = titles[form.elements.component.value] || 'Create a resource';
-    heading.textContent = title;
-    submit.textContent = title;
-  };
-  form.addEventListener('change', update);
-  update();
-});
-
-document.querySelectorAll('[data-resource-color]').forEach(form => {
-  const button = form.querySelector('[data-color-picker]');
-  const picker = form.querySelector('input[type=color]');
-  button.hidden = false;
-  button.addEventListener('click', () => {
-    picker.hidden = false;
-    const color = form.elements.color.value;
-    if (/^#[\da-f]{6}([\da-f]{2})?$/i.test(color)) picker.value = color.slice(0, 7);
-    picker.focus();
-  });
-  picker.addEventListener('change', () => {
-    const alpha = /^#[\da-f]{8}$/i.test(form.elements.color.value) ? form.elements.color.value.slice(7) : '';
-    form.elements.color.value = picker.value + alpha;
-  });
-});
-
 const sessionWarning = document.querySelector('[data-session-warning]');
 if (sessionWarning) {
   const stay = sessionWarning.querySelector('[data-session-stay]');

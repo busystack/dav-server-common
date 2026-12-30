@@ -97,6 +97,10 @@ final class RequestDiagnosticsFilter extends OncePerRequestFilter {
                 "REPORT",
                 "MKCALENDAR",
                 "MKCOL",
+                "LOCK",
+                "UNLOCK",
+                "SEARCH",
+                "PATCH",
                 "COPY",
                 "MOVE",
                 "ACL")
