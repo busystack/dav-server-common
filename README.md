@@ -38,3 +38,31 @@ with a fresh Maven cache. Use a new directory for each candidate. The CI
 artifact contains Maven-layout files and a SHA-256 inventory. It is a
 development candidate only. Promotion requires owner approval, verification
 of the final source and a separately configured registry.
+
+## HTTP and DAV
+
+`DavUris` checks the origin and decodes individual path segments. The application
+must validate its mount point, name policy and length limits. Resolve each
+`DavIf` resource under the same transaction as the protected mutation. Supply
+all effective lock and synchronization tokens. Evaluate ordinary HTTP conditions
+against the committed representation using `HttpConditions`. `DavXml` is bounded
+and intended for control messages. Stream file bytes separately.
+
+## Digest integration prototype
+
+`DavDigest.install` explicitly attaches Tomcat's Digest authenticator and Realm
+to an embedded context. Select only DAV routes. The connector must see HTTPS,
+including behind a trusted proxy. Preserve the original path and query.
+Call `authenticate` before Spring replaces the servlet principal. The preauthentication
+result carries the credential UUID for a new policy check. Basic and Bearer
+requests pass through to the application's filters.
+
+Issue separate random credentials after recent MFA. Login is `dav-<credential UUID>`.
+The verifier in public.dav_credentials is specific to SHA-256 and the BusyStack DAV
+realm. Protect database access and backups as credentials. Changing the realm
+requires new credentials. Only one serving instance is supported for Digest
+because nonce state is local. Restart requires a new challenge.
+
+`DavDigestIT` requires curl with Digest support, the JDK keytool, Docker and
+loopback TLS. It checks Tomcat routing and servlet preauthentication. Its
+downstream sentinel does not qualify Spring Basic, OAuth or reverse proxy behavior.
