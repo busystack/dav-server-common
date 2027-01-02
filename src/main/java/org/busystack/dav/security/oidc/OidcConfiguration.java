@@ -30,6 +30,13 @@ public class OidcConfiguration {
     }
 
     @Bean
+    org.springframework.security.oauth2.jwt.JwtDecoderFactory<
+        org.springframework.security.oauth2.client.registration.ClientRegistration>
+        upstreamTokenDecoders(OidcProperties properties) {
+      return new ProviderTransport(properties.issuer())::decoder;
+    }
+
+    @Bean
     OidcLoginSupport upstreamUsers(
         ExternalIdentityService identities,
         OidcProperties properties,
@@ -64,10 +71,12 @@ public class OidcConfiguration {
               });
         });
     var repository = new HttpSessionOAuth2AuthorizedClientRepository();
+    var provider = users.provider();
     http.oauth2Login(
         login ->
             login
                 .loginPage("/login")
+                .tokenEndpoint(endpoint -> endpoint.accessTokenResponseClient(provider.tokens()))
                 .authorizationEndpoint(
                     endpoint ->
                         endpoint
@@ -77,11 +86,13 @@ public class OidcConfiguration {
                 .authorizedClientRepository(repository)
                 .failureHandler(
                     (request, response, failure) -> {
+                      org.busystack.dav.security.AuthenticationResult.PROVIDER_REJECTED.record(request);
                       if (ProviderNavigation.link(request) != null) linkEnded(request, response);
                       else journey.primaryFailure(request, response, failure);
                     })
                 .successHandler(
                     (request, response, authentication) -> {
+                      org.busystack.dav.security.AuthenticationResult.PROVIDER_ACCEPTED.record(request);
                       // This service uses upstream OIDC only for login, so discard access/refresh
                       // tokens.
                       repository.removeAuthorizedClient(
@@ -100,6 +111,7 @@ public class OidcConfiguration {
                           T postProcess(T filter) {
                         filter.setAuthenticationFailureHandler(
                             (request, response, failure) -> {
+                              org.busystack.dav.security.AuthenticationResult.PROVIDER_REJECTED.record(request);
                               if (request.getParameter("link") != null)
                                 linkEnded(request, response);
                               else journey.primaryFailure(request, response, failure);

@@ -1,6 +1,8 @@
 package org.busystack.dav.config;
 
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.FilterChain;
+import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -60,12 +62,13 @@ final class RequestDiagnosticsFilter extends OncePerRequestFilter {
       throw ex;
     } finally {
       LOG.info(
-          "event=http_request request_id={} surface={} method={} status={} duration_ms={}",
+          "event=http_request request_id={} surface={} method={} status={} duration_ms={} authentication={}",
           original.id(),
           original.surface(),
           original.method(),
           failed ? "unavailable" : response.getStatus(),
-          TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - original.started()));
+          TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - original.started()),
+          org.busystack.dav.security.AuthenticationResult.outcome(request, response.getStatus()));
       // A thrown filter exception has no final HTTP status yet. The container's ERROR
       // dispatch records the actual response; e.g. oversized form-body CSRF uploads become 413.
       if (!failed)
@@ -76,7 +79,13 @@ final class RequestDiagnosticsFilter extends OncePerRequestFilter {
   }
 
   private static String surface(HttpServletRequest request) {
-    String relative = request.getRequestURI().substring(request.getContextPath().length());
+    // A container authenticator may reject a request before the REQUEST filter
+    // chain starts. The ERROR dispatcher itself normally reports GET /error.
+    String uri = request.getDispatcherType() == DispatcherType.ERROR
+        && request.getAttribute(RequestDispatcher.ERROR_REQUEST_URI) instanceof String path
+        ? path : request.getRequestURI();
+    String relative = uri.startsWith(request.getContextPath())
+        ? uri.substring(request.getContextPath().length()) : uri;
     return relative.startsWith("/dav")
         ? "dav"
         : relative.startsWith("/oauth")
@@ -85,6 +94,9 @@ final class RequestDiagnosticsFilter extends OncePerRequestFilter {
   }
 
   private static String method(HttpServletRequest request) {
+    String verb = request.getDispatcherType() == DispatcherType.ERROR
+        && request.getAttribute(RequestDispatcher.ERROR_METHOD) instanceof String original
+        ? original : request.getMethod();
     return java.util.Set.of(
                 "GET",
                 "HEAD",
@@ -104,8 +116,8 @@ final class RequestDiagnosticsFilter extends OncePerRequestFilter {
                 "COPY",
                 "MOVE",
                 "ACL")
-            .contains(request.getMethod())
-        ? request.getMethod()
+            .contains(verb)
+        ? verb
         : "other";
   }
 }

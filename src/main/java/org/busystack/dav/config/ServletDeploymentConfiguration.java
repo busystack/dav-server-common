@@ -30,6 +30,8 @@ public class ServletDeploymentConfiguration {
         new org.springframework.boot.web.servlet.FilterRegistrationBean<>(
             new CanonicalOriginFilter(deployment.publicBaseUrl(), environment.getProperty("busystack.trusted-edge-address")));
     registration.setOrder(org.springframework.core.Ordered.HIGHEST_PRECEDENCE);
+    registration.setDispatcherTypes(
+        jakarta.servlet.DispatcherType.REQUEST, jakarta.servlet.DispatcherType.ERROR);
     return registration;
   }
 

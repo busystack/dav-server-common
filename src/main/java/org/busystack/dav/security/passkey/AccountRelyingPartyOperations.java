@@ -21,6 +21,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** Account binding and verified credential state around the supported Spring RP interface. */
 public class AccountRelyingPartyOperations implements WebAuthnRelyingPartyOperations {
+  private static final com.webauthn4j.converter.util.CborConverter COSE =
+      new com.webauthn4j.converter.util.ObjectConverter().getCborConverter();
+
   private final WebAuthnRelyingPartyOperations delegate;
   private final AccountPasskeyUsers users;
   private final AccountPasskeyCredentials credentials;
@@ -66,6 +69,13 @@ public class AccountRelyingPartyOperations implements WebAuthnRelyingPartyOperat
       if (!account.getId().equals(registered.getUserEntityUserId())
           || registered.isBackupState() && !registered.isBackupEligible())
         throw new PasskeyRegistrationRejectedException("Invalid registered credential state");
+      // RS256 identifies the signature algorithm, not the strength of the supplied key.
+      // Check only the key accepted by the framework and do so before durable enrollment.
+      var key = COSE.readValue(verified.getPublicKey().getBytes(),
+          com.webauthn4j.data.attestation.authenticator.COSEKey.class);
+      if (key.getPublicKey() instanceof java.security.interfaces.RSAPublicKey rsa
+          && rsa.getModulus().bitLength() < 3072)
+        throw new PasskeyRegistrationRejectedException("RSA passkeys require at least 3072 bits");
       credentials.save(verified);
       return registered;
     } catch (BadCredentialsException rejected) {

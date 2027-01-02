@@ -115,6 +115,13 @@ public class SecurityConfiguration {
         org.springframework.security.web.authentication.www.BasicAuthenticationFilter.class);
     digest.ifAvailable(valve -> http.addFilterBefore(new DigestAuthenticationFilter(valve),
         org.springframework.security.web.authentication.www.BasicAuthenticationFilter.class));
+    http.addFilterAfter(
+        (request, response, chain) -> {
+          var inbound = (jakarta.servlet.http.HttpServletRequest) request;
+          AuthenticationResult.credential(inbound, true).record(inbound);
+          chain.doFilter(request, response);
+        },
+        org.springframework.security.web.access.intercept.AuthorizationFilter.class);
     var introspector = introspectors.getIfAvailable();
     if (introspector != null)
       http.oauth2ResourceServer(
@@ -202,6 +209,8 @@ public class SecurityConfiguration {
                     csp ->
                         csp.policyDirectives(
                             "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")));
+    http.addFilterAfter(
+        new BrowserParameters(), org.springframework.security.web.csrf.CsrfFilter.class);
     http.addFilterBefore(
         new org.busystack.dav.account.InitializationGateFilter(initialization),
         org.springframework.security.web.authentication.logout.LogoutFilter.class);

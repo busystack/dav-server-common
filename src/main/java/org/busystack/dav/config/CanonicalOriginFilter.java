@@ -41,16 +41,25 @@ final class CanonicalOriginFilter extends OncePerRequestFilter {
   }
 
   @Override
+  protected boolean shouldNotFilterErrorDispatch() {
+    return false;
+  }
+
+  @Override
   protected void doFilterInternal(
       HttpServletRequest request, HttpServletResponse response, FilterChain chain)
       throws ServletException, IOException {
     response.setHeader("X-Content-Type-Options", "nosniff");
+    response.setHeader("Referrer-Policy", "no-referrer");
+    response.setHeader("Content-Security-Policy",
+        "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'");
     if ("https".equals(base.getScheme()))
       response.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
     // A direct client cannot choose its throttle bucket. Never resolve names or
     // interpret a forwarding chain supplied by an untrusted intermediary.
     String source = request.getRemoteAddr();
-    if (edge != null && edge.equals(InetAddress.ofLiteral(source))) {
+    if (edge != null && request.getDispatcherType() != jakarta.servlet.DispatcherType.ERROR
+        && edge.equals(InetAddress.ofLiteral(source))) {
       var forwarded = Collections.list(request.getHeaders("X-BusyStack-Client-IP"));
       if (!forwarded.isEmpty()) {
         try {

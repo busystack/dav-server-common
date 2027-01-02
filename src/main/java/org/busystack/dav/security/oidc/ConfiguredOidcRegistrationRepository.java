@@ -11,6 +11,7 @@ import org.springframework.security.oauth2.client.registration.ClientRegistratio
 public class ConfiguredOidcRegistrationRepository implements ClientRegistrationRepository {
   private final OidcProperties properties;
   private final DeploymentProperties deployment;
+  private final ProviderTransport transport;
   private volatile ClientRegistration registration;
 
   public ConfiguredOidcRegistrationRepository(
@@ -18,6 +19,7 @@ public class ConfiguredOidcRegistrationRepository implements ClientRegistrationR
     this.properties = properties;
     this.deployment = deployment;
     var issuer = properties.issuer();
+    transport = new ProviderTransport(issuer);
     boolean loopback =
         "localhost".equals(issuer.getHost())
             || "127.0.0.1".equals(issuer.getHost())
@@ -36,7 +38,7 @@ public class ConfiguredOidcRegistrationRepository implements ClientRegistrationR
     synchronized (this) {
       if (registration == null)
         registration =
-            ClientRegistrations.fromIssuerLocation(properties.issuer().toString())
+            ClientRegistrations.fromOidcConfiguration(transport.metadata())
                 .registrationId("upstream")
                 .clientId(properties.clientId())
                 .clientSecret(properties.clientSecret())

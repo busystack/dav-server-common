@@ -155,11 +155,12 @@ public class SecurityAudit {
   // of the user-facing, deliberately bounded database activity history.
   private static void stream(UUID actor, Action action, Outcome outcome, String peerHash,
       TargetType type, UUID target, UUID related) {
+    String correlation = org.slf4j.MDC.get("request_id");
     var event = new TransactionSynchronization() {
       @Override
       public void afterCommit() {
-        LOG.info("event=security_audit action={} outcome={} actor={} peer_sha256={} target_type={} target={} related={}",
-            action, outcome, actor, peerHash, type, target, related);
+        LOG.info("event=security_audit action={} outcome={} actor={} peer_sha256={} target_type={} target={} related={} request_id={}",
+            action, outcome, actor, peerHash, type, target, related, correlation);
       }
     };
     if (TransactionSynchronizationManager.isSynchronizationActive())

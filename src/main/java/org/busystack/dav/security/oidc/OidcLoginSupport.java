@@ -20,6 +20,12 @@ import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 public class OidcLoginSupport implements OAuth2UserService<OidcUserRequest, OidcUser> {
   public static final String TRUSTED_UPSTREAM_AUTHORITY = "BUSYSTACK_TRUSTED_UPSTREAM";
   private static final String LOCAL_NAME = "busystack.internal.username";
+  private final ProviderTransport provider;
+
+  ProviderTransport provider() {
+    return provider;
+  }
+
   private final OidcUserService delegate = new OidcUserService();
   private final ExternalIdentityService identities;
   private final OidcProperties properties;
@@ -31,6 +37,10 @@ public class OidcLoginSupport implements OAuth2UserService<OidcUserRequest, Oidc
       ObjectProvider<HttpServletRequest> requests) {
     this.identities = identities;
     this.properties = properties;
+    var userInfo = new org.springframework.security.oauth2.client.userinfo.DefaultOAuth2UserService();
+    provider = new ProviderTransport(properties.issuer());
+    userInfo.setRestOperations(provider.operations());
+    delegate.setOauth2UserService(userInfo);
     this.requests = requests;
   }
 
