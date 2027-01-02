@@ -21,10 +21,11 @@ public final class HttpConditions {
     // mutation lock. Refining it with only this resource's ETag would discard sync state tokens.
     return new WriteCondition(
         create,
-        exists || match != null,
+        match != null,
         matches,
         excludes,
-        match == null ? HttpDateValues.parse(request, "If-Unmodified-Since") : null);
+        match == null ? HttpDateValues.parse(request, "If-Unmodified-Since") : null,
+        match != null && !exists && matches.isEmpty());
   }
 
   public static boolean notModified(HttpServletRequest request, String etag) {
@@ -87,7 +88,6 @@ public final class HttpConditions {
         if (header.charAt(i++) != ',') throw new DavException(400, null);
       }
     }
-    if (result.isEmpty()) throw new DavException(400, null);
     return Set.copyOf(result);
   }
 }

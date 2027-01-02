@@ -14,6 +14,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -185,14 +186,19 @@ public class RefreshFamilyStore {
     return outcome.response();
   }
 
-  /** One-statement check for reference-token authentication; no process-local validity cache. */
+  /** A final mutation holds the family through commit. Check expiry after the row lock wait. */
   public boolean isActive(String authorizationId) {
-    Boolean enabled =
-        jdbc.queryForObject(
-            "SELECT EXISTS(SELECT 1 FROM oauth_refresh_families f JOIN accounts a ON a.id=f.account_id CROSS JOIN system_state s WHERE f.authorization_id=? AND a.enabled AND f.revoked_at IS NULL AND f.expires_at>now() AND f.recovery_epoch=s.recovery_epoch AND s.id=1)",
-            Boolean.class,
-            authorizationId);
-    return Boolean.TRUE.equals(enabled);
+    boolean writing = TransactionSynchronizationManager.isActualTransactionActive()
+        && !TransactionSynchronizationManager.isCurrentTransactionReadOnly();
+    String lock = writing ? " FOR SHARE OF f" : "";
+    return Boolean.TRUE.equals(jdbc.queryForObject("""
+        WITH current_family AS MATERIALIZED (
+          SELECT f.expires_at FROM oauth_refresh_families f
+          JOIN accounts a ON a.id=f.account_id CROSS JOIN system_state s
+          WHERE f.authorization_id=? AND a.enabled AND f.revoked_at IS NULL
+          AND f.recovery_epoch=s.recovery_epoch AND s.id=1
+        """ + lock + ") SELECT EXISTS(SELECT 1 FROM current_family WHERE expires_at>clock_timestamp())",
+        Boolean.class, authorizationId));
   }
 
   public void revoke(UUID accountId, String authorizationId) {

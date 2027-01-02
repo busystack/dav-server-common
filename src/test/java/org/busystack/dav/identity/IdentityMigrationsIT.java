@@ -80,6 +80,32 @@ class IdentityMigrationsIT {
   }
 
   @Test
+  void reportGrammarIsCheckedEvenWhenThereAreNoMatches() {
+    migrate();
+    var directory = new PrincipalDirectory(jdbc,provision(),"https://localhost/team/principals/",
+        java.util.Set.of(),id -> java.util.Map.of());
+    String search = "<property-search><prop><displayname/></prop><match>absent</match></property-search>";
+    String scope = "<apply-to-principal-collection-set/>";
+    String hint = "<x:hint><match/><prop/><property-search/></x:hint>";
+    java.util.function.Consumer<String> run = body -> directory.report(
+        parse(("<principal-property-search xmlns='DAV:' xmlns:x='urn:example'>" + body
+            + "</principal-property-search>").getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+        java.util.List.of(),true,null,java.util.Set.of(),null);
+    run.accept(hint + search.replace("<match>",hint+"<match>") + search + "<prop/>" + hint + scope);
+    for (var body : java.util.List.of(hint, "<prop/>"+search,scope+search,search+scope+"<prop/>",
+        search+scope+scope,search+"<prop/><prop/>",
+        "<property-search><match/><prop><displayname/></prop></property-search>"))
+      assertThatThrownBy(() -> run.accept(body)).isInstanceOf(org.busystack.dav.protocol.DavException.class)
+          .extracting("status").isEqualTo(400);
+    for (String body : java.util.List.of("<acl-principal-prop-set xmlns='DAV:'/>",
+        "<acl-principal-prop-set xmlns='DAV:'><prop/><prop/></acl-principal-prop-set>",
+        "<principal-search-property-set xmlns='DAV:'>text</principal-search-property-set>"))
+      assertThatThrownBy(() -> directory.report(parse(body.getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+          java.util.List.of(),false,null,java.util.Set.of(),null))
+          .isInstanceOf(org.busystack.dav.protocol.DavException.class).extracting("status").isEqualTo(400);
+  }
+
+  @Test
   void memberMatchesUseLocalPrincipalPropertiesAndReturnTheGroupItself() {
     migrate();
     UUID user=provision(), group=UUID.randomUUID();

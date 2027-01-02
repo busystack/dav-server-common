@@ -47,6 +47,9 @@ class CommandGrammarTest {
 
   @Test void aHiddenOrDuplicateRequiredElementIsNotAValidCommand() {
     for (String invalid : List.of(HINT, "<set>" + HINT + "</set>",
+        "text<set><prop><x:title/></prop></set>",
+        "<set>text<prop><x:title/></prop></set>",
+        "<set><prop><![CDATA[text]]><x:title/></prop></set>",
         "<set><prop><x:title/></prop>" + HINT + "<prop><x:value/></prop></set>")) {
       badRequest(() -> PropertyUpdate.parseRequest(command("propertyupdate", invalid), k -> false));
       badRequest(() -> ExtendedMkcol.read(bytes(command("mkcol", invalid)), "text/xml",

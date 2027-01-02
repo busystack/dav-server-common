@@ -10,12 +10,22 @@ public record WriteCondition(
     boolean mustExist,
     Set<String> matches,
     Set<String> excluded,
-    Instant unmodifiedSince) {
+    Instant unmodifiedSince,
+    boolean emptyMatch) {
   public WriteCondition {
     matches = Set.copyOf(matches);
     excluded = Set.copyOf(excluded);
     if (unmodifiedSince != null)
       unmodifiedSince = unmodifiedSince.truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+  }
+
+  public WriteCondition(
+      boolean createOnly,
+      boolean mustExist,
+      Set<String> matches,
+      Set<String> excluded,
+      Instant unmodifiedSince) {
+    this(createOnly, mustExist, matches, excluded, unmodifiedSince, false);
   }
 
   public WriteCondition(
@@ -51,7 +61,9 @@ public record WriteCondition(
     // Evaluate after the caller's locks. Capturing the clock before a lock wait could
     // clamp a newly committed mutation to the earlier request's starting time.
     Instant effective = ModificationDates.effective(modifiedAt, Instant.now());
-    if ((createOnly && exists)
+    // If-Match with zero members is unsatisfiable. Only "*" is a pure existence test.
+    if (emptyMatch
+        || (createOnly && exists)
         || (mustExist && !exists)
         || (!matches.isEmpty()
             && (existing == null

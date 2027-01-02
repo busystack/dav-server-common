@@ -149,6 +149,16 @@ class SpringDigestIT {
     var grant = exchange(seedCode());
     assertThat(grant.statusCode()).isEqualTo(200);
     String bearer = "Bearer " + json.readTree(grant.body()).path("access_token").asString();
+    String familyId = jdbc.queryForObject("SELECT authorization_id FROM oauth_refresh_families", String.class);
+    new org.springframework.transaction.support.TransactionTemplate(transactions)
+        .executeWithoutResult(status -> {
+          assertThat(families.isActive(familyId)).isTrue();
+          // The instant lies after transaction start and before the final check.
+          jdbc.update("UPDATE oauth_refresh_families SET expires_at=clock_timestamp() WHERE authorization_id=?", familyId);
+          assertThat(families.isActive(familyId)).isFalse();
+          status.setRollbackOnly();
+        });
+    assertThat(families.isActive(familyId)).isTrue();
     String password = "Basic " + Base64.getEncoder().encodeToString(
         ("oauth-user:" + basic.secret()).getBytes(StandardCharsets.US_ASCII));
     String path = "/dav/probe/a%20b?view=1&item=x%2By";

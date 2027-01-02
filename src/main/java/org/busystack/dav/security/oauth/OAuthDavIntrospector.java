@@ -46,6 +46,15 @@ public class OAuthDavIntrospector implements OpaqueTokenIntrospector {
         || !authorization.getAccessToken().isActive()
         || !authorization.getAuthorizedScopes().contains("dav")
         || !families.isActive(authorization.getId())) throw invalid();
+    // Refresh may have rotated the access token while a final write waited on the family.
+    if (org.springframework.transaction.support.TransactionSynchronizationManager
+        .isActualTransactionActive()) {
+      var current = authorizations.findByToken(token, OAuth2TokenType.ACCESS_TOKEN);
+      if (current == null || !authorization.getId().equals(current.getId())
+          || current.getAccessToken() == null || !current.getAccessToken().isActive()
+          || !current.getAuthorizedScopes().contains("dav")) throw invalid();
+      authorization = current;
+    }
     String accountId = authorization.getAttribute(PrincipalOAuthAuthorizationService.ACCOUNT_ID);
     Map<String, Object> claims = authorization.getAccessToken().getClaims();
     if (accountId == null

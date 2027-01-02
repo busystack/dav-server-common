@@ -290,6 +290,7 @@ public final class PrincipalDirectory {
       return new Result(207,root);
     }
     if (depth!=0) throw new DavException(400,null);
+    if (!scalarText(report).isBlank()) throw new DavException(400,null);
     if (is(report,DAV,"principal-search-property-set")) {
       var set = add(document(),d("principal-search-property-set"));
       var search = add(set,d("principal-search-property"));
@@ -297,6 +298,27 @@ public final class PrincipalDirectory {
       text(search,d("description"),"Display name, case-insensitive substring")
           .setAttributeNS(javax.xml.XMLConstants.XML_NS_URI,"xml:lang","en");
       return new Result(200,set);
+    }
+    // Validate before enumerating principals. Empty scopes and zero matches must not
+    // turn a malformed report into an empty successful multistatus.
+    var selection = child(report,DAV,"prop");
+    if (selection!=null && !scalarText(selection).isBlank()) throw new DavException(400,null);
+    if (is(report,DAV,"acl-principal-prop-set") && children(report).isEmpty())
+      throw new DavException(400,null);
+    if (is(report,DAV,"principal-property-search")) {
+      var instructions = children(report,DAV,"property-search","prop","apply-to-principal-collection-set");
+      var apply = child(report,DAV,"apply-to-principal-collection-set");
+      int end = instructions.size();
+      if (apply!=null && (instructions.get(--end)!=apply || !scalarText(apply).isBlank()))
+        throw new DavException(400,null);
+      if (selection!=null && instructions.get(--end)!=selection) throw new DavException(400,null);
+      if (end==0) throw new DavException(400,null);
+      for (var instruction : instructions.subList(0,end)) {
+        var pair = children(instruction,DAV,"prop","match");
+        if (!scalarText(instruction).isBlank() || pair.size()!=2 || !is(pair.getFirst(),DAV,"prop")
+            || !scalarText(pair.getFirst()).isBlank() || !is(pair.getLast(),DAV,"match"))
+          throw new DavException(400,null);
+      }
     }
     load();
     var result = new LinkedHashSet<UUID>();
@@ -325,7 +347,7 @@ public final class PrincipalDirectory {
       return new Result(207,root);
     } else throw new DavException(403,d("supported-report"));
     for (var id : result) {
-      if (child(report,DAV,"prop")!=null) describe(root,id,report,0);
+      if (selection!=null) describe(root,id,report,0);
       else {
         var response = add(root,d("response"));
         text(response,d("href"),href(require(id).id));

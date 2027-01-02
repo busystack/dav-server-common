@@ -157,9 +157,28 @@ class HttpConditionsTest {
           .isInstanceOf(DavException.class).extracting("status").isEqualTo(412);
     }
     HttpConditions.write(request("If-Match", ", W/\"a\", , \"b,c\",")).check("\"b,c\"");
-    for (String bad : java.util.List.of(", , ", ", ".repeat(101) + "\"a\"", "\"a\" \"b\""))
+    for (String bad : java.util.List.of(", ".repeat(101) + "\"a\"", "\"a\" \"b\""))
       assertThatThrownBy(() -> HttpConditions.write(request("If-Match", bad)))
           .isInstanceOf(DavException.class).extracting("status").isEqualTo(400);
+  }
+
+  @Test
+  void emptyValidatorListsAreNotWildcardConditions() {
+    for (String value : java.util.List.of("", "  ", ", , ")) {
+      var match = request("If-Match", value);
+      var condition = HttpConditions.write(match);
+      assertThatThrownBy(() -> condition.check("\"a\""))
+          .isInstanceOf(DavException.class).extracting("status").isEqualTo(412);
+      assertThatThrownBy(() -> condition.check(null))
+          .isInstanceOf(DavException.class).extracting("status").isEqualTo(412);
+      assertThatThrownBy(() -> HttpConditions.notModified(match, "\"a\""))
+          .isInstanceOf(DavException.class).extracting("status").isEqualTo(412);
+      var none = request("If-None-Match", value);
+      var date = java.time.Instant.parse("2026-01-02T03:04:05Z");
+      none.addHeader("If-Modified-Since", HttpDateValues.format(date));
+      assertThat(HttpConditions.notModified(none, "\"a\"", date)).isFalse();
+      HttpConditions.write(none).check("\"a\"");
+    }
   }
 
   @Test

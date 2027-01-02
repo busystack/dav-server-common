@@ -34,7 +34,7 @@ public final class DavAcl {
 
   public static Map<UUID, Set<QName>> parseGrants(Element acl, UUID owner, Privilege supported,
       Function<String,UUID> lookup) {
-    if (!is(acl,DAV,"acl")) throw new DavException(400,null);
+    if (!is(acl,DAV,"acl") || !scalarText(acl).isBlank()) throw new DavException(400,null);
     var grants = new LinkedHashMap<UUID,Set<QName>>();
     for (var entry:children(acl,DAV,"ace")) {
       if (grants.size()>=1000) throw new DavException(403,d("limited-number-of-aces"));
@@ -43,6 +43,8 @@ public final class DavAcl {
       if (child(entry,DAV,"protected")!=null) throw new DavException(403,d("no-protected-ace-conflict"));
       if (child(entry,DAV,"inherited")!=null) throw new DavException(403,d("no-inherited-ace-conflict"));
       var principal = required(entry,DAV,"principal");
+      if (!scalarText(entry).isBlank() || !scalarText(principal).isBlank())
+        throw new DavException(400,null);
       var link = child(principal,DAV,"href");
       if (link==null || children(principal,DAV,"href","all","authenticated","unauthenticated","property","self").size()!=1) throw new DavException(403,d("allowed-principal"));
       UUID id=lookup.apply(scalarText(link));
@@ -51,12 +53,13 @@ public final class DavAcl {
       var privileges=new LinkedHashSet<QName>();
       var grant=required(entry,DAV,"grant");
       var requested=children(grant,DAV,"privilege");
-      if (requested.isEmpty() || children(entry,DAV,"principal","grant").getFirst()!=principal)
+      if (requested.isEmpty() || !scalarText(grant).isBlank()
+          || children(entry,DAV,"principal","grant").getFirst()!=principal)
         throw new DavException(400,null);
       for (var privilege:requested) {
         // The child is the requested privilege itself, including extension privileges.
         var names=children(privilege);
-        if (names.size()!=1) throw new DavException(400,null);
+        if (names.size()!=1 || !scalarText(privilege).isBlank()) throw new DavException(400,null);
         QName key=name(names.getFirst());
         var known=supported.find(key);
         if (known==null) throw new DavException(403,d("not-supported-privilege"));

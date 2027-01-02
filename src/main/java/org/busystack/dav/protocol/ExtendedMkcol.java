@@ -17,6 +17,7 @@ public record ExtendedMkcol(Map<QName,byte[]> values,Element failure) {
     if (!media.equals("application/xml")&&!media.equals("text/xml")) throw new DavException(415,null);
     var root=parse(body);
     if(!is(root,DAV,"mkcol"))throw new DavException(415,null);
+    if (!scalarText(root).isBlank()) throw new DavException(400,null);
     var properties=new LinkedHashMap<QName,byte[]>();
     var names=new LinkedHashSet<QName>();
     var errors=new LinkedHashMap<QName,QName>();
@@ -24,7 +25,10 @@ public record ExtendedMkcol(Map<QName,byte[]> values,Element failure) {
     var sets=children(root,DAV,"set");
     if(sets.isEmpty())throw new DavException(400,null);
     for(var set:sets) {
-      var values=children(required(set,DAV,"prop"));
+      var wrapper=required(set,DAV,"prop");
+      if (!scalarText(set).isBlank() || !scalarText(wrapper).isBlank())
+        throw new DavException(400,null);
+      var values=children(wrapper);
       if(values.isEmpty())throw new DavException(400,null);
       for(var property:values) {
         if(++count>256)throw new DavException(413,null);
