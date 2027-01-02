@@ -7,6 +7,7 @@ import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpServletResponseWrapper;
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.URI;
 import java.util.Collections;
 import java.util.Locale;
@@ -25,10 +26,17 @@ final class CanonicalOriginFilter extends OncePerRequestFilter {
           "x-forwarded-prefix",
           "x-forwarded-server",
           "x-forwarded-ssl",
-          "x-real-ip");
+          "x-real-ip", "x-busystack-client-ip");
   private final URI base;
 
+  private final InetAddress edge;
+
   CanonicalOriginFilter(URI base) {
+    this(base, null);
+  }
+
+  CanonicalOriginFilter(URI base, String edge) {
+    this.edge = edge == null ? null : InetAddress.ofLiteral(edge);
     this.base = base;
   }
 
@@ -36,8 +44,33 @@ final class CanonicalOriginFilter extends OncePerRequestFilter {
   protected void doFilterInternal(
       HttpServletRequest request, HttpServletResponse response, FilterChain chain)
       throws ServletException, IOException {
+    response.setHeader("X-Content-Type-Options", "nosniff");
+    if ("https".equals(base.getScheme()))
+      response.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    // A direct client cannot choose its throttle bucket. Never resolve names or
+    // interpret a forwarding chain supplied by an untrusted intermediary.
+    String source = request.getRemoteAddr();
+    if (edge != null && edge.equals(InetAddress.ofLiteral(source))) {
+      var forwarded = Collections.list(request.getHeaders("X-BusyStack-Client-IP"));
+      if (!forwarded.isEmpty()) {
+        try {
+          if (forwarded.size() != 1) throw new IllegalArgumentException();
+          source = InetAddress.ofLiteral(forwarded.getFirst()).getHostAddress();
+        } catch (IllegalArgumentException invalid) {
+          response.sendError(400);
+          return;
+        }
+      }
+    }
+    final String address = source;
     chain.doFilter(
         new HttpServletRequestWrapper(request) {
+          @Override
+          public String getRemoteAddr() { return address; }
+
+          @Override
+          public String getRemoteHost() { return address; }
+
           @Override
           public String getScheme() {
             return base.getScheme();

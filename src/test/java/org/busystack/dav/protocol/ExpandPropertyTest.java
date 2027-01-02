@@ -42,6 +42,23 @@ class ExpandPropertyTest {
     assertThat(required(contacts, DAV, "response").getTextContent()).contains("/private","403");
   }
 
+  @Test void repeatedSelectorsExpandAllRequestedPropertiesOnceInsideAclValues() {
+    var request = report("<property name='acl'><property name='displayname'/></property>"
+        + "<property name='acl'><property name='principal-URL'/></property>");
+    var root = add(document(), d("multistatus"));
+    var principal = add(add(add(values(root, "/"), d("acl")), d("ace")), d("principal"));
+    text(principal, d("href"), "/user");
+    request.expand(root, (out, href, selection) -> {
+      assertThat(children(required(selection, DAV, "prop")).stream().map(DavXml::name))
+          .containsExactly(d("displayname"), d("principal-URL"));
+      text(values(out, href), d("displayname"), "User");
+    });
+    assertThat(required(principal, DAV, "response").getTextContent()).contains("User");
+    assertThat(child(principal, DAV, "href")).isNull();
+    assertThatThrownBy(() -> report("<property name='owner'>junk</property>"))
+        .isInstanceOf(DavException.class);
+  }
+
   private Element values(Element parent, String href) {
     var response = add(parent, d("response"));
     text(response, d("href"), href);

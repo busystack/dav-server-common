@@ -7,6 +7,7 @@ import java.util.function.Function;
 import javax.xml.namespace.QName;
 import org.busystack.dav.http.DavUris;
 import org.busystack.dav.protocol.DavException;
+import org.busystack.dav.protocol.DavAcl;
 import org.busystack.dav.protocol.ExpandProperty;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.w3c.dom.Element;
@@ -17,6 +18,14 @@ public final class PrincipalDirectory {
   public record Result(int status, Element body) {}
   public static final List<QName> REPORTS = List.of(d("expand-property"), d("principal-property-search"),
       d("principal-search-property-set"), d("principal-match"), d("acl-principal-prop-set"));
+  // Principal views are read-only. Visibility is checked before rendering an ACL or its principals.
+  private static final DavAcl.Privilege DIRECTORY_RIGHTS = new DavAcl.Privilege(
+      "all", "All rights on this read-only view", false,
+      new DavAcl.Privilege("read", "Read this visible principal", false,
+          new DavAcl.Privilege("read-current-user-privilege-set", "Read own privileges", true)),
+      new DavAcl.Privilege("read-acl", "Read the protected access list", false));
+  private static final List<QName> EFFECTIVE = List.of(d("read"), d("read-acl"), d("all"));
+
   private final JdbcTemplate db;
   private final UUID actor;
   private final String collection;
@@ -129,12 +138,20 @@ public final class PrincipalDirectory {
     return result;
   }
 
+  private Set<UUID> viewPrincipals(Principal principal) {
+    var ids = new LinkedHashSet<UUID>();
+    if (principal != null && visible.containsKey(principal.owner)) ids.add(principal.owner);
+    ids.add(actor);
+    return ids;
+  }
+
   public void describe(Element parent, UUID id, Element selection, int depth) {
     load();
     var principal = id==null ? null : require(id);
     var custom = principal==null || principal.group ? Map.<QName,String>of() : extras.apply(id);
     var supported = new LinkedHashSet<>(List.of(d("displayname"),d("resourcetype"),d("owner"),
         d("current-user-principal"),d("principal-collection-set"),d("supported-report-set")));
+    supported.addAll(DavAcl.PROPERTIES);
     if (principal!=null) {
       supported.addAll(List.of(d("principal-URL"),d("alternate-URI-set"),d("group-membership")));
       if (principal.group) supported.add(d("group-member-set"));
@@ -161,10 +178,20 @@ public final class PrincipalDirectory {
       for (var key : keys) {
         if (names || !ok) { add(values,key); continue; }
         if (custom.containsKey(key)) { text(add(values,key),d("href"),custom.get(key)); continue; }
+        if (DavAcl.PROPERTIES.contains(key)) {
+          var grants = viewPrincipals(principal).stream()
+              .map(who -> new DavAcl.Ace(href(who), Set.of(d("all")), true, null)).toList();
+          DavAcl.render(values,key,DIRECTORY_RIGHTS,EFFECTIVE,grants);
+          continue;
+        }
         switch (key.getLocalPart()) {
           case "displayname" -> text(values,key,principal==null ? "Principals" : principal.label);
           case "resourcetype" -> add(add(values,key),principal==null ? d("collection") : d("principal"));
-          case "owner" -> text(add(values,key),d("href"),href(principal==null ? actor : principal.owner));
+          case "owner" -> {
+            var property = add(values,key);
+            if (principal==null || visible.containsKey(principal.owner))
+              text(property,d("href"),href(principal==null ? actor : principal.owner));
+          }
           case "current-user-principal" -> text(add(values,key),d("href"),href(actor));
           case "principal-URL" -> text(add(values,key),d("href"),href(id));
           case "principal-collection-set" -> text(add(values,key),d("href"),collection);
@@ -324,7 +351,7 @@ public final class PrincipalDirectory {
     load();
     var result = new LinkedHashSet<UUID>();
     if (is(report,DAV,"acl-principal-prop-set")) {
-      if (directory && principal!=null) result.add(require(principal).owner);
+      if (directory) result.addAll(viewPrincipals(principal==null ? null : require(principal)));
       else result.addAll(acl);
     } else if (is(report,DAV,"principal-property-search")) {
       var searches = children(report,DAV,"property-search");
@@ -348,7 +375,13 @@ public final class PrincipalDirectory {
       return new Result(207,root);
     } else throw new DavException(403,d("supported-report"));
     for (var id : result) {
-      if (selection!=null) describe(root,id,report,0);
+      // The authorized ACL can still name a disabled account. Retain that
+      // already-visible URL without revealing any properties or losing its siblings.
+      if (!visible.containsKey(id)) {
+        var response = add(root,d("response"));
+        text(response,d("href"),href(id));
+        text(response,d("status"),"HTTP/1.1 404 Not Found");
+      } else if (selection!=null) describe(root,id,report,0);
       else {
         var response = add(root,d("response"));
         text(response,d("href"),href(require(id).id));

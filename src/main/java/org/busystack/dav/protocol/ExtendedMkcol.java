@@ -15,7 +15,7 @@ public record ExtendedMkcol(Map<QName,byte[]> values,Element failure) {
       return new ExtendedMkcol(Map.of(),null);
     String media=mediaType==null?"":mediaType.split(";",2)[0].trim().toLowerCase(Locale.ROOT);
     if (!media.equals("application/xml")&&!media.equals("text/xml")) throw new DavException(415,null);
-    var root=parse(body);
+    var root=parse(body,mediaType);
     if(!is(root,DAV,"mkcol"))throw new DavException(415,null);
     if (!scalarText(root).isBlank()) throw new DavException(400,null);
     var properties=new LinkedHashMap<QName,byte[]>();

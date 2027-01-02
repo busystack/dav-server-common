@@ -39,18 +39,22 @@ public class AccountPasswordService implements UserDetailsPasswordService {
   }
 
   @Transactional
-  public void change(Authentication authentication, String replacement, String peer) {
+  public void change(Authentication authentication, String current, String replacement, String peer) {
     RecentAuthentication.requireMfa(authentication);
     PasswordPolicy.validate(replacement);
     var account = sessions.assertForReset(authentication);
-    Boolean local =
+    String verifier =
         jdbc.queryForObject(
-            "SELECT password_hash IS NOT NULL AND NOT EXISTS(SELECT 1 FROM external_identities e WHERE e.account_id=a.id) FROM accounts a WHERE a.id=?",
-            Boolean.class,
+            "SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM external_identities e WHERE e.account_id=a.id) THEN password_hash END FROM accounts a WHERE a.id=?",
+            String.class,
             account.id());
-    if (!Boolean.TRUE.equals(local))
+    if (verifier == null)
       throw new AccessDeniedException(
           "This account's primary sign-in is managed by its identity provider");
+    if (current == null || current.isEmpty() || !passwords.matches(current, verifier))
+      throw org.busystack.dav.management.FormValidation.field(
+          "currentPassword", "Enter your current password.");
+    RecentAuthentication.requireMfa(authentication);
     jdbc.update(
         "UPDATE accounts SET password_hash=? WHERE id=?",
         passwords.encode(replacement),

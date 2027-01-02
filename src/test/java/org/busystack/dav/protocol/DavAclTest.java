@@ -9,7 +9,33 @@ import org.junit.jupiter.api.Test;
 class DavAclTest {
   private final UUID owner=UUID.randomUUID(), user=UUID.randomUUID();
   private final DavAcl.Privilege policy=new DavAcl.Privilege("all","All",true,
-      new DavAcl.Privilege("read","Read",false),new DavAcl.Privilege("write","Write",false));
+      new DavAcl.Privilege("read","Read",false),new DavAcl.Privilege("write","Write",false,
+          leaf("bind"), leaf("unbind"), leaf("write-properties"), leaf("write-content")));
+
+  private static DavAcl.Privilege leaf(String name) {
+    return new DavAcl.Privilege(name,name,true);
+  }
+
+  @Test void everyRequiredWriteChildAndTransitiveRestrictionsAreChecked() {
+    var required = java.util.List.of("write-properties", "unbind", "bind", "write-content");
+    for (var omitted : required) {
+      var subset = required.stream().filter(name -> !name.equals(omitted)).map(DavAclTest::leaf)
+          .toArray(DavAcl.Privilege[]::new);
+      assertThatIllegalArgumentException().isThrownBy(() -> new DavAcl.Privilege("write","Change",true,subset));
+    }
+    var indirect = new DavAcl.Privilege(new javax.xml.namespace.QName("urn:test","intermediate"),"Test",false,
+        java.util.List.of(leaf("read")));
+    for (String aggregate : java.util.List.of("read","read-acl","write-acl","read-current-user-privilege-set"))
+      assertThatIllegalArgumentException().isThrownBy(() -> new DavAcl.Privilege(aggregate,"Bad",false,indirect));
+    assertThatIllegalArgumentException().isThrownBy(() -> new DavAcl.Privilege("write","Change",false,
+        leaf("bind"),leaf("unbind"),leaf("write-content"),leaf("write-properties"),indirect));
+    reject(grant.replace("read","write-content"), "no-abstract");
+    assertThat(parseAcl(grant.replace("read","write")).get(user)).containsExactly(d("write"));
+    for(var bad : java.util.List.of(grant.replace("<grant>","<deny/><grant>"),
+        grant.replace("<principal>","<invert/><principal>"),grant.replace("<read/>","<read>text</read>")))
+      assertThatThrownBy(() -> parseAcl(bad)).isInstanceOfSatisfying(DavException.class,
+          failure -> assertThat(failure.status()).isEqualTo(400));
+  }
   private final String grant="<ace><principal><href>/person</href></principal>"
       + "<grant><privilege><read/></privilege></grant></ace>";
 

@@ -192,7 +192,9 @@ public class SecurityConfiguration {
           if (!profile.discovery().isEmpty())
             csrf.ignoringRequestMatchers(profile.discovery().toArray(String[]::new));
         })
-        .logout(logout -> logout.invalidateHttpSession(true).deleteCookies("JSESSIONID"))
+        .logout(logout -> logout.invalidateHttpSession(true)
+            .addLogoutHandler((request, response, user) ->
+                response.setHeader("Clear-Site-Data", "\"cache\", \"storage\"")))
         .sessionManagement(session -> session.sessionFixation(fixation -> fixation.newSession()))
         .headers(
             headers ->

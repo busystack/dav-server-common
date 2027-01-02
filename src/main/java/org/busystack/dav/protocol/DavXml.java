@@ -178,6 +178,11 @@ public final class DavXml {
   }
 
   public static Element parse(byte[] bytes) {
+    return parse(bytes, null);
+  }
+
+  /** RFC 7303 §3.2. The application decides which XML media types its method accepts. */
+  public static Element parse(byte[] bytes, String contentType) {
     if (bytes.length == 0 || bytes.length > MAX_REQUEST)
       throw new DavException(bytes.length == 0 ? 400 : 413, null);
     try {
@@ -194,7 +199,22 @@ public final class DavXml {
               throw ex;
             }
           });
-      Element root = builder.parse(new ByteArrayInputStream(bytes)).getDocumentElement();
+      var source = new org.xml.sax.InputSource(new ByteArrayInputStream(bytes));
+      if (contentType != null && !hasBom(bytes)) {
+        try {
+          var media = org.springframework.http.MediaType.parseMediaType(contentType);
+          var charset = media.getCharset();
+          if (charset != null) {
+            // A Reader prevents an in-band declaration overriding the HTTP charset.
+            // A reporting decoder rejects malformed bytes instead of replacing them.
+            source.setCharacterStream(
+                new java.io.InputStreamReader(source.getByteStream(), charset.newDecoder()));
+          }
+        } catch (IllegalArgumentException invalidCharset) {
+          throw new DavException(415, null);
+        }
+      }
+      Element root = builder.parse(source).getDocumentElement();
       if (count(root) > 20000) throw new DavException(413, null);
       return root;
     } catch (org.xml.sax.SAXException | java.io.IOException ex) {
@@ -202,6 +222,17 @@ public final class DavXml {
     } catch (javax.xml.parsers.ParserConfigurationException ex) {
       throw new IllegalStateException("XML parser unavailable", ex);
     }
+  }
+
+  private static boolean hasBom(byte[] bytes) {
+    if (bytes.length < 2) return false;
+    int first = Byte.toUnsignedInt(bytes[0]);
+    int second = Byte.toUnsignedInt(bytes[1]);
+    return first == 0xfe && second == 0xff
+        || first == 0xff && second == 0xfe
+        || first == 0xef && second == 0xbb && bytes.length >= 3 && bytes[2] == (byte) 0xbf
+        || first == 0 && second == 0 && bytes.length >= 4
+            && bytes[2] == (byte) 0xfe && bytes[3] == (byte) 0xff;
   }
 
   private static int count(Element root) {

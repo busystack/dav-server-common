@@ -28,6 +28,7 @@ public final class SessionEpochFilter extends OncePerRequestFilter {
         && !(authentication instanceof AnonymousAuthenticationToken)) {
       try {
         sessions.assertCurrent(authentication);
+        BrowserCookies.migrate(request, response);
       } catch (AccessDeniedException ex) {
         SecurityContextHolder.clearContext();
         var session = request.getSession(false);

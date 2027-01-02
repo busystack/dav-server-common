@@ -132,3 +132,5 @@ explicit conjunction helper. Check token submission and authorization
 independently of the Boolean result. For XML commands, filter only direct
 recognized instructions. A DAV:prop value or privilege name has its own
 grammar and must never be stripped as an unknown command.
+
+See [shared service security](docs/security.md) for password, session, gateway, audit and dependency response policy across the three consumers.

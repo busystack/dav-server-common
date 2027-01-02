@@ -2,3 +2,8 @@ Runtime dependencies are resolved separately through Maven. This library
 does not bundle third-party JARs. See the generated CycloneDX SBOM for the
 resolved dependency versions and declared licenses. JDBC schema adaptations
 are described in META-INF/licenses/spring-derived-schemas.txt.
+
+The offline password rejection set contains SHA-256 digests derived from
+the policy-eligible entries of NIST Bad Passwords (NBP), by Carey Li.
+https://github.com/cry/nbp/tree/a603dc57abe7b8debc03b6aadd5c5fe1624c6bf1
+The MIT license is included in META-INF/LICENSE-nbp.txt.

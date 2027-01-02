@@ -10,11 +10,20 @@ import org.springframework.session.jdbc.JdbcIndexedSessionRepository;
 @EnableScheduling
 public class SecurityWorkflowsConfiguration {
   @Bean
+  org.springframework.session.web.http.CookieSerializer browserCookies(
+      @org.springframework.beans.factory.annotation.Value(
+          "${server.servlet.session.cookie.name:__Host-BusyStack}") String name) {
+    return new BrowserCookies(name);
+  }
+
+  @Bean
   SessionRepositoryCustomizer<JdbcIndexedSessionRepository> sessionAttributeConcurrency() {
     // Supported PostgreSQL customization: concurrent attribute creation must not fail a session
     // save.
-    return repository ->
-        repository.setCreateSessionAttributeQuery(
+    return repository -> {
+      repository.setSessionIdGenerator(BrowserCookies::newId);
+      repository.setCreateSessionAttributeQuery(
             "INSERT INTO %TABLE_NAME%_ATTRIBUTES (SESSION_PRIMARY_ID,ATTRIBUTE_NAME,ATTRIBUTE_BYTES) VALUES (?,?,?) ON CONFLICT(SESSION_PRIMARY_ID,ATTRIBUTE_NAME) DO UPDATE SET ATTRIBUTE_BYTES=EXCLUDED.ATTRIBUTE_BYTES");
+    };
   }
 }

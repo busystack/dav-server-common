@@ -5,10 +5,14 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** Stores bounded structured security metadata; no credentials, assertion bodies, or free text. */
 @Service
 public class SecurityAudit {
+  private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(SecurityAudit.class);
+
   public enum Action {
     DATABASE_RESTORE("Database restored"),
     PASSWORD_LOGIN("Password sign-in"),
@@ -117,6 +121,8 @@ public class SecurityAudit {
     jdbc.batchUpdate(
         "INSERT INTO security_audit(account_id,action,outcome,target_type,target_id,related_account_id) VALUES (?,?,?,'GROUP',?,?)",
         rows);
+    for (var row : rows)
+      stream(actor, Action.valueOf((String) row[1]), Outcome.SUCCESS, null, TargetType.GROUP, group, (UUID) row[4]);
     pruneCount();
   }
 
@@ -141,7 +147,24 @@ public class SecurityAudit {
         type == null ? null : type.name(),
         target,
         relatedAccount);
+    stream(account, action, outcome, peerHash, type, target, relatedAccount);
     pruneCount();
+  }
+
+  // The protected log collector takes this stream from the runtime, independently
+  // of the user-facing, deliberately bounded database activity history.
+  private static void stream(UUID actor, Action action, Outcome outcome, String peerHash,
+      TargetType type, UUID target, UUID related) {
+    var event = new TransactionSynchronization() {
+      @Override
+      public void afterCommit() {
+        LOG.info("event=security_audit action={} outcome={} actor={} peer_sha256={} target_type={} target={} related={}",
+            action, outcome, actor, peerHash, type, target, related);
+      }
+    };
+    if (TransactionSynchronizationManager.isSynchronizationActive())
+      TransactionSynchronizationManager.registerSynchronization(event);
+    else event.afterCommit();
   }
 
   private void pruneCount() {

@@ -30,13 +30,14 @@ public class PasswordController {
   @PostMapping("/security/password")
   String change(
       Authentication authentication,
+      @RequestParam(defaultValue = "") String currentPassword,
       @RequestParam(defaultValue = "") String password,
       @RequestParam(defaultValue = "") String confirmation,
       HttpServletRequest request) {
     if (!password.equals(confirmation))
       throw org.busystack.dav.management.FormValidation.field(
           "confirmation", "Enter the same password in both fields.");
-    passwords.change(authentication, password, request.getRemoteAddr());
+    passwords.change(authentication, currentPassword, password, request.getRemoteAddr());
     SecurityContextHolder.clearContext();
     var session = request.getSession(false);
     if (session != null) session.invalidate();
@@ -58,7 +59,7 @@ public class PasswordController {
         failure instanceof org.busystack.dav.management.FormValidation validation
             ? validation.errors()
             : java.util.Map.of(
-                "password", "Use at least 14 Unicode characters and at most 72 UTF-8 bytes."));
+                "password", "Use 14 to 256 characters and avoid common or service-related passwords."));
     model.addAttribute("errorFormKey", "password-change");
     return "password";
   }

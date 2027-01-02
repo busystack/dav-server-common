@@ -25,10 +25,10 @@ public class ServletDeploymentConfiguration {
 
   @Bean
   org.springframework.boot.web.servlet.FilterRegistrationBean<CanonicalOriginFilter>
-      canonicalOrigin(DeploymentProperties deployment) {
+      canonicalOrigin(DeploymentProperties deployment, Environment environment) {
     var registration =
         new org.springframework.boot.web.servlet.FilterRegistrationBean<>(
-            new CanonicalOriginFilter(deployment.publicBaseUrl()));
+            new CanonicalOriginFilter(deployment.publicBaseUrl(), environment.getProperty("busystack.trusted-edge-address")));
     registration.setOrder(org.springframework.core.Ordered.HIGHEST_PRECEDENCE);
     return registration;
   }

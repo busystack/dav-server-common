@@ -67,7 +67,7 @@ public final class FormValidation extends IllegalArgumentException {
       checks.require(
           "password",
           false,
-          "Use at least fourteen characters and at most seventy-two UTF-8 bytes. Enter the password again.");
+          "Use at least fourteen characters and at most 256 characters. Avoid common or service-related passwords.");
     }
     checks.finish();
   }

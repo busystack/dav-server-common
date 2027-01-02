@@ -22,7 +22,7 @@ public final class ExpandProperty {
 
   public ExpandProperty(Element report) {
     if (!is(report, DAV, "expand-property")) throw new DavException(400, null);
-    fields = fields(report, 0);
+    fields = fields(List.of(report), 0);
   }
 
   public static int depth(List<String> headers) {
@@ -36,26 +36,36 @@ public final class ExpandProperty {
     };
   }
 
-  private static Fields fields(Element input, int depth) {
+  private static Fields fields(List<Element> inputs, int depth) {
     if (depth > 16) throw limit();
     var selection = add(document(), d("propfind"));
     var prop = add(selection, d("prop"));
     Map<QName, Fields> nested = new LinkedHashMap<>();
-    for (Element element : children(input)) {
-      if (!is(element, DAV, "property")) continue;
-      String local = element.getAttribute("name");
-      String ns = element.hasAttribute("namespace") ? element.getAttribute("namespace") : DAV;
-      if (local.isBlank() || local.indexOf(':') >= 0 || local.length() > 255 || ns.length() > 1024
-          || ns.equals(javax.xml.XMLConstants.XMLNS_ATTRIBUTE_NS_URI)
-          || ns.equals(javax.xml.XMLConstants.XML_NS_URI)) throw new DavException(400, null);
-      QName key = new QName(ns, local);
-      if (nested.containsKey(key)) throw new DavException(400, null);
+    Map<QName, List<Element>> selectors = new LinkedHashMap<>();
+    for (var input : inputs) {
+      if (!scalarText(input).isBlank()) throw new DavException(400, null);
+      for (Element element : children(input, DAV, "property")) {
+        if (!scalarText(element).isBlank()) throw new DavException(400, null);
+        String local = element.getAttribute("name");
+        String ns = element.hasAttribute("namespace") ? element.getAttribute("namespace") : DAV;
+        if (local.isBlank() || local.indexOf(':') >= 0 || local.length() > 255 || ns.length() > 1024
+            || ns.equals(javax.xml.XMLConstants.XMLNS_ATTRIBUTE_NS_URI)
+            || ns.equals(javax.xml.XMLConstants.XML_NS_URI)) throw new DavException(400, null);
+        QName key = new QName(ns, local);
+        selectors.computeIfAbsent(key, ignored -> new java.util.ArrayList<>()).add(element);
+      }
+    }
+    for (var entry : selectors.entrySet()) {
+      QName key = entry.getKey();
       try {
         add(prop, key);
       } catch (org.w3c.dom.DOMException invalid) {
         throw new DavException(400, null);
       }
-      nested.put(key, children(element, DAV, "property").isEmpty() ? null : fields(element, depth + 1));
+      // The requested children form a union when the same expanded name occurs twice.
+      var parents = entry.getValue();
+      boolean deeper = parents.stream().anyMatch(p -> !children(p, DAV, "property").isEmpty());
+      nested.put(key, deeper ? fields(parents, depth + 1) : null);
     }
     return new Fields(selection, nested);
   }

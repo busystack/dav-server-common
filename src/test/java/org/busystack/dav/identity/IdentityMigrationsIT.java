@@ -80,6 +80,59 @@ class IdentityMigrationsIT {
   }
 
   @Test
+  void visibleDirectoryAndPrincipalExposeProtectedReadOnlyAclsOnExplicitSelection() {
+    migrate();
+    UUID user = provision();
+    String base = "https://localhost/team/principals/";
+    var directory = new PrincipalDirectory(jdbc,user,base,java.util.Set.of(),id -> java.util.Map.of());
+    var explicit = parse("""
+        <propfind xmlns="DAV:"><prop><owner/><group/><supported-privilege-set/>
+        <current-user-privilege-set/><acl/><acl-restrictions/><inherited-acl-set/>
+        <principal-collection-set/></prop></propfind>
+        """.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    var root = add(document(),d("multistatus"));
+    directory.describe(root,null,explicit,1);
+    assertThat(children(root,DAV,"response")).hasSize(2);
+    for (var response : children(root,DAV,"response")) {
+      var stat = required(response,DAV,"propstat");
+      assertThat(required(stat,DAV,"status").getTextContent()).contains(" 200 ");
+      var prop = required(stat,DAV,"prop");
+      assertThat(children(prop)).hasSize(8);
+      assertThat(required(prop,DAV,"group").hasChildNodes()).isFalse();
+      assertThat(required(prop,DAV,"owner").getTextContent()).isEqualTo(base+user+"/");
+      var ace = required(required(prop,DAV,"acl"),DAV,"ace");
+      assertThat(required(ace,DAV,"protected")).isNotNull();
+      assertThat(required(ace,DAV,"principal").getTextContent()).isEqualTo(base+user+"/");
+      var set = required(prop,DAV,"supported-privilege-set");
+      assertThat(set.getElementsByTagNameNS(DAV,"write").getLength()).isZero();
+      assertThat(set.getElementsByTagNameNS(DAV,"read").getLength()).isOne();
+      assertThat(required(prop,DAV,"current-user-privilege-set")
+          .getElementsByTagNameNS(DAV,"read-current-user-privilege-set").getLength()).isZero();
+    }
+    var implicit = add(document(),d("multistatus"));
+    directory.describe(implicit,null,null,1);
+    assertThat(implicit.getElementsByTagNameNS(DAV,"acl").getLength()).isZero();
+    var delegated = directory.report(parse("""
+        <acl-principal-prop-set xmlns="DAV:"><x:hint xmlns:x="urn:test"/></acl-principal-prop-set>
+        """.getBytes(java.nio.charset.StandardCharsets.UTF_8)),java.util.List.of(),true,user,
+        java.util.Set.of(),null);
+    assertThat(children(delegated.body(),DAV,"response")).hasSize(1);
+    var unavailable = UUID.randomUUID();
+    var referenced = directory.report(parse("""
+        <acl-principal-prop-set xmlns="DAV:"><prop><displayname/></prop></acl-principal-prop-set>
+        """.getBytes(java.nio.charset.StandardCharsets.UTF_8)),java.util.List.of("0"),false,null,
+        java.util.Set.of(unavailable,user),null);
+    var members=children(referenced.body(),DAV,"response");
+    assertThat(members).hasSize(2);
+    for(var result : members) {
+      if (required(result,DAV,"href").getTextContent().equals(base+unavailable+"/")) {
+        assertThat(required(result,DAV,"status").getTextContent()).contains(" 404 ");
+        assertThat(child(result,DAV,"propstat")).isNull();
+      } else assertThat(required(result,DAV,"propstat").getTextContent()).contains(" 200 ");
+    }
+  }
+
+  @Test
   void reportGrammarIsCheckedEvenWhenThereAreNoMatches() {
     migrate();
     var directory = new PrincipalDirectory(jdbc,provision(),"https://localhost/team/principals/",

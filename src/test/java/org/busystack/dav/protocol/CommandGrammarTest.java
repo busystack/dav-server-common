@@ -97,6 +97,34 @@ class CommandGrammarTest {
     }
   }
 
+  @Test void synchronizationRequiresOrderedDirectChildrenBeforeReadingTokens() {
+    String token = "<sync-token/>", level = "<sync-level>1</sync-level>", prop = "<prop/>";
+    String limit = "<limit><nresults>1</nresults></limit>";
+    SyncWindow.validate(command("sync-collection", token + level + prop));
+    SyncWindow.validate(command("sync-collection", HINT + token + level + HINT + limit + prop));
+    for (String xml : List.of(token + level, token + prop + level, level + token + prop,
+        token + token + level + prop, token + level + limit + limit + prop,
+        token + level + "<x:hint><prop/></x:hint>", token + level + "<limit/>" + prop,
+        token + level + "text" + prop, token + level + "<prop>text</prop>"))
+      badRequest(() -> SyncWindow.validate(command("sync-collection", xml)));
+  }
+
+  @Test void byteOrderMarkWinsThenExternalEncodingThenDeclaration() {
+    var text = "<value>café</value>";
+    var latin = text.getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+    assertThat(parse(latin, "text/xml; charset=ISO-8859-1").getTextContent()).isEqualTo("café");
+    assertThat(parse(text.getBytes(java.nio.charset.StandardCharsets.UTF_16), "text/xml; charset=UTF-8")
+        .getTextContent()).isEqualTo("café");
+    String declared = "<?xml version='1.0' encoding='ISO-8859-1'?>" + text;
+    assertThat(parse(declared.getBytes(UTF_8), "application/xml; charset=UTF-8").getTextContent())
+        .isEqualTo("café");
+    assertThat(parse(declared.getBytes(java.nio.charset.StandardCharsets.ISO_8859_1)).getTextContent())
+        .isEqualTo("café");
+    badRequest(() -> parse(latin, "application/xml; charset=UTF-8"));
+    assertThatThrownBy(() -> parse(latin, "text/xml; charset=bad-encoding"))
+        .isInstanceOfSatisfying(DavException.class, failure -> assertThat(failure.status()).isEqualTo(415));
+  }
+
   private static void badRequest(Runnable action) {
     assertThatThrownBy(action::run).isInstanceOfSatisfying(DavException.class,
         ex -> assertThat(ex.status()).isEqualTo(400));
