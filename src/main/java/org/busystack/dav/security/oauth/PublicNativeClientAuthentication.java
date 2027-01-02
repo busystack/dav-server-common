@@ -57,7 +57,10 @@ final class PublicNativeClientAuthentication {
         if (!"authorization_code".equals(grant) && !"refresh_token".equals(grant))
           throw new OAuth2AuthenticationException(OAuth2ErrorCodes.UNSUPPORTED_GRANT_TYPE);
       }
-      if (request.getHeader("Authorization") != null) return null;
+      // Only public native clients are registered. Do not let an unsupported header
+      // skip this converter and fall through to a second form-based PKCE matcher.
+      if (request.getHeader("Authorization") != null)
+        throw new OAuth2AuthenticationException(OAuth2ErrorCodes.INVALID_CLIENT);
       // RFC 6749 section 3.2 treats an empty optional value as omitted. Actual secrets,
       // including whitespace, remain unsupported by this public-client profile.
       String secret = request.getParameter("client_secret");
@@ -69,7 +72,8 @@ final class PublicNativeClientAuthentication {
           if (value == null || value.isBlank())
             throw new OAuth2AuthenticationException(OAuth2ErrorCodes.INVALID_REQUEST);
         }
-        if (request.getParameter("code_verifier") == null)
+        String verifier = request.getParameter("code_verifier");
+        if (verifier == null || !verifier.matches("[A-Za-z0-9._~-]{43,128}"))
           throw new OAuth2AuthenticationException(OAuth2ErrorCodes.INVALID_GRANT);
         // The configured Spring public-client provider still performs the single PKCE check.
         return null;

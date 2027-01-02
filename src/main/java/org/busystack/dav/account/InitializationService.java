@@ -78,6 +78,8 @@ public class InitializationService {
     } catch (IllegalArgumentException invalid) {
       errors.put("password", invalid.getMessage());
     }
+    if (code.equals(password))
+      errors.put("password", "Choose a password different from the initialization code.");
     if (password == null || !password.equals(confirmation))
       errors.put("confirmation", "The passwords must match.");
     if (!errors.isEmpty()) return errors;

@@ -46,6 +46,7 @@ public class OAuthConsentController {
       throw new AccessDeniedException("Unsupported consent scope");
     model.addAttribute("clientName", client.getClientName());
     model.addAttribute("clientId", clientId);
+    model.addAttribute("accessMinutes", client.getTokenSettings().getAccessTokenTimeToLive().toMinutes());
     model.addAttribute("state", state);
     return "oauth-consent";
   }

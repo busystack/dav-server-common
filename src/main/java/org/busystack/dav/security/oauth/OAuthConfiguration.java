@@ -14,12 +14,20 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.crypto.keygen.Base64StringKeyGenerator;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.core.OAuth2RefreshToken;
 import org.springframework.security.oauth2.server.authorization.JdbcOAuth2AuthorizationConsentService;
+import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationConsent;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationConsentService;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeAuthenticationProvider;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationContext;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationException;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationProvider;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationToken;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationValidator;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2RefreshTokenAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2TokenRevocationAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.authentication.PublicClientAuthenticationProvider;
@@ -54,7 +62,42 @@ public class OAuthConfiguration {
   @Bean
   OAuth2AuthorizationConsentService consents(
       JdbcTemplate jdbc, RegisteredClientRepository clients) {
-    return new JdbcOAuth2AuthorizationConsentService(jdbc, clients);
+    var records = new JdbcOAuth2AuthorizationConsentService(jdbc, clients);
+    // A native public client ID cannot authenticate the installed app. Keep the JDBC
+    // record for revocation, but never reuse it. Both the initial authorization and
+    // the form submission consult this service. Reusing a previously approved scope
+    // on submission would turn an explicit denial into another authorization code.
+    return new OAuth2AuthorizationConsentService() {
+      @Override
+      public void save(OAuth2AuthorizationConsent consent) {
+        records.save(consent);
+      }
+
+      @Override
+      public void remove(OAuth2AuthorizationConsent consent) {
+        records.remove(consent);
+      }
+
+      @Override
+      public OAuth2AuthorizationConsent findById(String registeredClientId, String principalName) {
+        return null;
+      }
+    };
+  }
+
+  private static void validateChallenge(OAuth2AuthorizationCodeRequestAuthenticationContext context) {
+    OAuth2AuthorizationCodeRequestAuthenticationToken request = context.getAuthentication();
+    Object challenge = request.getAdditionalParameters().get("code_challenge");
+    // Spring validates redirect, scope, required PKCE and S256. The challenge itself
+    // must be a canonical base64url encoding of exactly 32 bytes (RFC 7636 §§4.2–4.3).
+    if (challenge instanceof String value
+        && value.matches("[A-Za-z0-9_-]{43}")
+        && Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(Base64.getUrlDecoder().decode(value)).equals(value)) return;
+    throw new OAuth2AuthorizationCodeRequestAuthenticationException(
+        new OAuth2Error(OAuth2ErrorCodes.INVALID_REQUEST, "Invalid code_challenge",
+            "https://www.rfc-editor.org/rfc/rfc7636#section-4.3"),
+        request);
   }
 
   @Bean
@@ -128,7 +171,18 @@ public class OAuthConfiguration {
                   .registeredClientRepository(clients)
                   .authorizationConsentService(consents)
                   .tokenGenerator(tokens)
-                  .authorizationEndpoint(endpoint -> endpoint.consentPage("/oauth/consent"))
+                  .authorizationEndpoint(
+                      endpoint ->
+                          endpoint
+                              .consentPage("/oauth/consent")
+                              .authenticationProviders(
+                                  providers -> {
+                                    for (var provider : providers)
+                                      if (provider instanceof OAuth2AuthorizationCodeRequestAuthenticationProvider code)
+                                        code.setAuthenticationValidator(
+                                            new OAuth2AuthorizationCodeRequestAuthenticationValidator()
+                                                .andThen(OAuthConfiguration::validateChallenge));
+                                  }))
                   .clientAuthentication(
                       client ->
                           client
