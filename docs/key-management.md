@@ -31,3 +31,7 @@ The table describes permitted use. A credential issued for one row, environment,
 6. Keep old decryption material offline only while retained data requires it. Test a restore quarterly with the required historical keys, then destroy retired versions using the issuing system's secure deletion or destruction procedure. Keep a signed record of the identifier, actor, date and outcome.
 
 The environment-specific register, public DNS validation, HSM policies, storage encryption and external signers must be checked on the deployed site. A private integration CA proves the handshake and trust boundary in a disposable deployment. It provides no evidence of ownership of a public domain.
+
+## Public ingress acceptance
+
+For each public origin, issue a certificate for the actual service DNS name. From an independent Ubuntu host with an updated, unmodified ca-certificates package, run `python3 scripts/verify-public-https.py dav.example.org` with that DNS name and the public port. Retain the timestamped receipt and match its leaf fingerprint to the intended ingress certificate. Repeat at every renewal and after a proxy change. The check uses the Mozilla roots distributed by Ubuntu, requires a valid subject alternative name and verifies the chain and validity time. Local test CAs and private log and database trust stores cannot establish public trust. Complete this check before directing clients to the ingress.

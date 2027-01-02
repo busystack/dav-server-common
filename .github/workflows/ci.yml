@@ -51,7 +51,7 @@ jobs:
       - name: Ship scanner inputs with the checksum-pinned CI archive outside Maven
         run: |
           mkdir "$RUNNER_TEMP/stage/checks"
-          cp scripts/{check-advisories.py,check-container-advisories.py,packaged-inventory.py,boot-runtime.json} "$RUNNER_TEMP/stage/checks/"
+          cp scripts/{check-advisories.py,check-container-advisories.py,ubuntu_feed.py,packaged-inventory.py,boot-runtime.json} "$RUNNER_TEMP/stage/checks/"
           (cd "$RUNNER_TEMP/stage/checks" && sha256sum *.json *.py > SHA256SUMS)
       - name: Rehearse promotion and independent clean resolution without rebuilding
         run: python3 scripts/promote-common.py "$RUNNER_TEMP/stage"
