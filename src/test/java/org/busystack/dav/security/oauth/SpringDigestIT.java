@@ -142,10 +142,49 @@ class SpringDigestIT {
     clients.registerNative(administrator, "native-http", "Native HTTP test", Set.of(CALLBACK));
   }
 
+  private void verifyExpiryAcrossCredentialLock(UUID credential) throws Exception {
+    var principal = org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+        .authenticated(account.toString(), null, java.util.List.of(
+            new org.springframework.security.core.authority.SimpleGrantedAuthority("DAV")));
+    principal.setDetails(credential);
+    java.util.function.BooleanSupplier check = () ->
+        org.busystack.dav.security.CurrentClient.current(principal, account, jdbc, null);
+    var boundary = new org.springframework.transaction.support.TransactionTemplate(transactions);
+    var worker = java.util.concurrent.Executors.newSingleThreadExecutor();
+    try {
+      jdbc.update("UPDATE dav_credentials SET expires_at=clock_timestamp()+interval '5 seconds' WHERE id=?", credential);
+      assertThat(check.getAsBoolean()).isTrue();
+      var waiting = boundary.execute(status -> {
+        jdbc.queryForObject("SELECT id FROM dav_credentials WHERE id=? FOR UPDATE", UUID.class, credential);
+        var result = worker.submit(check::getAsBoolean);
+        // Do not modify this row during the wait. An UPDATE could cause predicate re-evaluation.
+        boolean blocked = false;
+        long end = System.nanoTime() + Duration.ofSeconds(12).toNanos();
+        while (System.nanoTime()<end) {
+          blocked |= Boolean.TRUE.equals(jdbc.queryForObject(
+              "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid()=ANY(pg_blocking_pids(pid)))",
+              Boolean.class));
+          if (Boolean.TRUE.equals(jdbc.queryForObject(
+              "SELECT expires_at<=clock_timestamp() FROM dav_credentials WHERE id=?", Boolean.class, credential))) {
+            assertThat(blocked).isTrue();
+            return result;
+          }
+          java.util.concurrent.locks.LockSupport.parkNanos(25_000_000L);
+        }
+        throw new AssertionError("Database clock did not reach expiry");
+      });
+      assertThat(waiting.get(10, java.util.concurrent.TimeUnit.SECONDS)).isFalse();
+    } finally {
+      worker.shutdownNow();
+      jdbc.update("UPDATE dav_credentials SET expires_at=clock_timestamp()+interval '15 minutes' WHERE id=?", credential);
+    }
+  }
+
   @Test
   void individualGrantsShareOneHttpsEndpointAndKeepIndependentLifetimes() throws Exception {
     var issued = digests.issue(account, "Digest client", Instant.now().plusSeconds(900));
     var basic = accounts.issueDavCredential(account, "Basic client", Instant.now().plusSeconds(900));
+    verifyExpiryAcrossCredentialLock(basic.id());
     var grant = exchange(seedCode());
     assertThat(grant.statusCode()).isEqualTo(200);
     String bearer = "Bearer " + json.readTree(grant.body()).path("access_token").asString();

@@ -194,15 +194,16 @@ public final class PrincipalDirectory {
 
   /** RFC 3744 §9.3. The domain supplies only authorized members, excluding the collection itself. */
   public MemberMatch memberMatch(Element report, List<String> depths) {
-    if (!is(report,DAV,"principal-match") || ExpandProperty.depth(depths)!=0)
+    if (!is(report,DAV,"principal-match") || !scalarText(report).isBlank()
+        || ExpandProperty.depth(depths)!=0)
       throw new DavException(400,null);
     var self = child(report,DAV,"self");
     var property = child(report,DAV,"principal-property");
     if ((self==null)==(property==null) || self!=null && !scalarText(self).isBlank()
-        || property!=null && children(property).size()!=1) throw new DavException(400,null);
+        || property!=null && (!scalarText(property).isBlank() || children(property).size()!=1)) throw new DavException(400,null);
     var prop = child(report,DAV,"prop");
-    if (prop!=null && children(report).indexOf(prop)<children(report).indexOf(
-        self!=null ? self : property)) throw new DavException(400,null);
+    if (prop!=null && (!scalarText(prop).isBlank()
+        || children(report).indexOf(prop)<children(report).indexOf(self!=null ? self : property))) throw new DavException(400,null);
     load();
     return new MemberMatch(report,property==null ? null : name(children(property).getFirst()));
   }

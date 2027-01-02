@@ -23,9 +23,11 @@ public final class CurrentClient {
       }
     }
     return auth.getDetails() instanceof UUID id && !db.queryForList("""
-        SELECT id FROM public.dav_credentials
-        WHERE account_id=? AND id=? AND revoked_at IS NULL AND expires_at>clock_timestamp()
-        FOR SHARE
+        WITH credential AS MATERIALIZED (
+          SELECT id, expires_at FROM public.dav_credentials
+          WHERE account_id=? AND id=? AND revoked_at IS NULL FOR SHARE
+        )
+        SELECT id FROM credential WHERE expires_at>clock_timestamp()
         """, UUID.class, owner, id).isEmpty();
   }
 }

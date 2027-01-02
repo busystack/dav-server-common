@@ -125,6 +125,13 @@ class IdentityMigrationsIT {
         """.getBytes(java.nio.charset.StandardCharsets.UTF_8));
     assertThatThrownBy(()->directory.memberMatch(request,java.util.List.of("1")))
         .isInstanceOf(org.busystack.dav.protocol.DavException.class);
+    for (var bad : java.util.List.of("text<self/>","<self/><prop>text</prop>",
+        "<principal-property>text<owner/></principal-property>")) {
+      var invalid=parse(("<principal-match xmlns='DAV:'>"+bad+"</principal-match>")
+          .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+      assertThatThrownBy(()->directory.memberMatch(invalid,java.util.List.of()))
+          .isInstanceOf(org.busystack.dav.protocol.DavException.class).extracting("status").isEqualTo(400);
+    }
     var match=directory.memberMatch(request,java.util.List.of("0"));
     var multi=add(document(),d("multistatus"));
     for(String value:java.util.List.of(base+user+"/","/team/principals/"+group+"/",
