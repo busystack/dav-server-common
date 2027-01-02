@@ -1,0 +1,73 @@
+name: verify
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  library:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3
+        with:
+          persist-credentials: false
+      - run: bash scripts/install-ci-jdk.sh
+      - name: Test migrations and stage the verified runtime library
+        run: |
+          docker info > /dev/null
+          ./mvnw -B -ntp -Dmaven.repo.local="$RUNNER_TEMP/cache" clean deploy \
+            -DaltDeploymentRepository="stage::file://$RUNNER_TEMP/stage"
+          cd "$RUNNER_TEMP/stage"
+          find org -type f -print0 | sort -z | xargs -0 sha256sum | tee SHA256SUMS
+          echo "$GITHUB_SHA" > SOURCE
+      - name: Check the library SBOM and the fail-closed scanner behavior
+        run: |
+          python3 -m unittest discover -s qualification/security -p 'test_*.py'
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          for suite in ('surefire', 'failsafe'):
+              reports = [ET.parse(p).getroot() for p in pathlib.Path('target', suite + '-reports').glob('TEST-*.xml')]
+              if not sum(int(r.attrib['tests']) for r in reports) or any(int(r.attrib[k]) for r in reports for k in ('failures','errors','skipped')):
+                  raise SystemExit('Missing or incomplete ' + suite + ' reports')
+          PY
+      - name: Verify known-vulnerable package is detected
+        run: |
+          if python3 scripts/check-advisories.py --sbom qualification/security/positive-control.cdx.json --output target/osv-positive-control.json; then
+            echo 'Advisory positive control incorrectly reported success.' >&2
+            exit 1
+          else
+            audit_status=$?
+            test "$audit_status" -eq 1
+          fi
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          result = json.loads(Path('target/osv-positive-control.json').read_text())
+          assert result['status'] == 'advisories-returned'
+          assert result['affectedPackageCount'] == 1
+          assert any(item['id'] == 'GHSA-jfh8-c2jp-5v3q' for package in result['packages'] for item in package['advisories'])
+          PY
+      - name: Check runtime dependencies against current OSV advisories
+        run: python3 scripts/check-advisories.py
+      - name: Ship scanner inputs with the checksum-pinned CI archive outside Maven
+        run: |
+          mkdir "$RUNNER_TEMP/stage/checks"
+          cp scripts/{check-advisories.py,check-container-advisories.py,ubuntu_feed.py,packaged-inventory.py,boot-runtime.json} "$RUNNER_TEMP/stage/checks/"
+          (cd "$RUNNER_TEMP/stage/checks" && sha256sum *.json *.py > SHA256SUMS)
+      - name: Rehearse promotion and independent clean resolution without rebuilding
+        run: python3 scripts/promote-common.py "$RUNNER_TEMP/stage"
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+        with:
+          name: staged-maven-${{ github.sha }}
+          path: ${{ runner.temp }}/stage/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+        if: always()
+        with:
+          name: verification
+          path: |
+            target/surefire-reports/
+            target/failsafe-reports/
+            target/*.cdx.json
+            target/osv-*.json
+            target/classes/META-INF/sbom/
+          if-no-files-found: error

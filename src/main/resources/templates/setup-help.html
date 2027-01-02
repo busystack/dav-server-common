@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Account setup and recovery')}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header}"></header>
+<main id="main">
+<h1>Account setup and recovery</h1>
+<p>Start the database in the extracted deployment directory. Run <code>bash scripts/initialize.sh</code>
+from a private terminal and enter the one-time code on the <a th:href="@{/setup}">setup page</a>.
+A new code replaces the previous one. Codes expire after 15 minutes.</p>
+<p>After your first sign-in, register a passkey, verify it and generate offline recovery codes.
+Use a separate application password for each DAV client.</p>
+<p>For a locked account, contact the administrator. Follow the offline recovery instructions
+in the deployment guide after verifying the account holder's identity.</p>
+<a th:href="@{/login}">Return to sign-in</a>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body></html>
