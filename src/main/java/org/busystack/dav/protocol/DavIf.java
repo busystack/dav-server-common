@@ -24,8 +24,9 @@ public final class DavIf {
 
   record Test(boolean negate, String etag, String stateToken) {
     boolean matches(ResourceState existing) {
-      boolean value =
-          etag != null ? etag.equals(existing.etag()) : existing.tokens().contains(stateToken);
+      String current = existing.etag();
+      if (current != null && current.startsWith("W/")) current = current.substring(2);
+      boolean value = etag != null ? etag.equals(current) : existing.tokens().contains(stateToken);
       return negate ? !value : value;
     }
   }
@@ -51,13 +52,16 @@ public final class DavIf {
         || matches(groups.get(request), ResourceState.of(existing, null));
   }
 
+  /** Explicit conjunction for callers requiring every resource. Not the HTTP field result. */
   public boolean matchesAll(Function<List<String>, String> etags) {
-    return matchesStates(parts -> ResourceState.of(etags.apply(parts), null));
+    return groups.entrySet().stream().allMatch(group ->
+        matches(group.getValue(), ResourceState.of(etags.apply(group.getKey()), null)));
   }
 
+  /** RFC 4918 §10.4.3: a single successful list suffices, even across resource tags. */
   public boolean matchesStates(Function<List<String>, ResourceState> resources) {
     return groups.entrySet().stream()
-        .allMatch(group -> matches(group.getValue(), resources.apply(group.getKey())));
+        .anyMatch(group -> matches(group.getValue(), resources.apply(group.getKey())));
   }
 
   /** RFC 4918 §10.4.1 includes tokens even when they occur in a negated condition. */
@@ -94,7 +98,7 @@ public final class DavIf {
         if (input.charAt(position) == '<') {
           if (untagged) bad();
           tagged = true;
-          String href = angle();
+          String href = angle(true);
           target = paths.apply(href);
           whitespace();
           if (position == input.length() || input.charAt(position) != '(') bad();
@@ -116,14 +120,13 @@ public final class DavIf {
       while (position < input.length() && input.charAt(position) != ')') {
         if (++tokens > 100) bad();
         boolean negate = false;
-        if (input.startsWith("Not", position)) {
+        if (input.regionMatches(true, position, "Not", 0, 3)) {
           position += 3;
-          if (position >= input.length() || !Character.isWhitespace(input.charAt(position))) bad();
           whitespace();
           negate = true;
         }
         String etag = null, stateToken = null;
-        if (position < input.length() && input.charAt(position) == '<') stateToken = angle();
+        if (position < input.length() && input.charAt(position) == '<') stateToken = angle(false);
         else if (position < input.length() && input.charAt(position) == '[') {
           position++;
           if (input.startsWith("W/", position)) position += 2;
@@ -145,7 +148,7 @@ public final class DavIf {
       return List.copyOf(list);
     }
 
-    String angle() {
+    String angle(boolean resourceTag) {
       if (input.charAt(position++) != '<') bad();
       int start = position;
       while (position < input.length() && input.charAt(position) != '>') {
@@ -155,7 +158,9 @@ public final class DavIf {
       if (position >= input.length() || start == position) bad();
       String result = input.substring(start, position++);
       try {
-        if (!java.net.URI.create(result).isAbsolute() && !result.startsWith("/")) bad();
+        var uri = java.net.URI.create(result);
+        if (uri.getRawFragment() != null || (!uri.isAbsolute()
+            && !(resourceTag && result.startsWith("/") && !result.startsWith("//")))) bad();
       } catch (IllegalArgumentException ex) {
         bad();
       }

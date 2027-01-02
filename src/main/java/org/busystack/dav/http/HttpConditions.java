@@ -36,7 +36,7 @@ public final class HttpConditions {
     String match = header(request, "If-Match", ",");
     if (match != null && !match.trim().equals("*")) {
       Set<String> accepted = tags(match, false);
-      if (etag == null || !accepted.contains(etag)) throw new DavException(412, null);
+      if (etag == null || etag.startsWith("W/") || !accepted.contains(etag)) throw new DavException(412, null);
     }
     if (match == null) {
       Instant unmodified = HttpDateValues.parse(request, "If-Unmodified-Since");
@@ -47,7 +47,7 @@ public final class HttpConditions {
     if (none != null) {
       if (none.trim().equals("*")) return true;
       Set<String> excluded = tags(none, true);
-      return etag != null && excluded.contains(etag);
+      return etag != null && excluded.contains(etag.startsWith("W/") ? etag.substring(2) : etag);
     }
     Instant modified = HttpDateValues.parse(request, "If-Modified-Since");
     return modified != null && modifiedAt != null && !modifiedAt.isAfter(modified);
@@ -61,9 +61,16 @@ public final class HttpConditions {
   private static Set<String> tags(String header, boolean weak) {
     if (header.length() > 8192) throw new DavException(400, null);
     Set<String> result = new LinkedHashSet<>();
-    int i = 0;
+    int i = 0, empty = 0;
     while (i < header.length()) {
       while (i < header.length() && (header.charAt(i) == ' ' || header.charAt(i) == '\t')) i++;
+      // RFC 9110 §5.6.1.2: tolerate a bounded number of empty list members.
+      if (i == header.length()) break;
+      if (header.charAt(i) == ',') {
+        if (++empty > 100) throw new DavException(400, null);
+        i++;
+        continue;
+      }
       boolean isWeak = header.startsWith("W/", i);
       if (isWeak) i += 2;
       if (i >= header.length() || header.charAt(i) != '"') throw new DavException(400, null);
@@ -74,15 +81,13 @@ public final class HttpConditions {
       }
       if (i >= header.length()) throw new DavException(400, null);
       i++;
-      if (weak || !isWeak) result.add(header.substring(start, i));
+      result.add(header.substring(isWeak && !weak ? start - 2 : start, i));
       while (i < header.length() && (header.charAt(i) == ' ' || header.charAt(i) == '\t')) i++;
       if (i < header.length()) {
-        if (header.charAt(i++) != ',' || i == header.length()) throw new DavException(400, null);
+        if (header.charAt(i++) != ',') throw new DavException(400, null);
       }
     }
-    // A syntactically valid weak-only If-Match must fail, never become an unconditional write.
-    if (result.isEmpty() && !weak) result.add("\"busystack-impossible-weak-validator\"");
-    if (header.isBlank()) throw new DavException(400, null);
+    if (result.isEmpty()) throw new DavException(400, null);
     return Set.copyOf(result);
   }
 }

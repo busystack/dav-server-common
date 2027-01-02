@@ -117,3 +117,18 @@ existing version without uploading, use `--verify-github` with the same
 inventory option. Stop on any mismatch, including a partial upload. Never
 replace an existing artifact. Unset BUSYSTACK_DAV_STAGE and independently
 requalify each server against the registry before releasing any server.
+
+## Protocol regression evidence
+
+[Protocol requirements](docs/requirements.tsv) links specific obligations to
+implementation paths and assertions. A unit row covers the named helper only.
+Use the verification artifact from the same workflow run for executed test
+results and the staged repository's SOURCE and SHA256SUMS for revision and
+artifact identity. Server integration evidence is separate.
+
+For DAV If, use `matchesStates` to evaluate the entire field. RFC 4918
+§10.4.3 allows one matching list across resource tags. `matchesAll` is an
+explicit conjunction helper. Check token submission and authorization
+independently of the Boolean result. For XML commands, filter only direct
+recognized instructions. A DAV:prop value or privilege name has its own
+grammar and must never be stripped as an unknown command.

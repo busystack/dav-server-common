@@ -24,7 +24,7 @@ public final class DavUris {
       if (!base.getScheme().equalsIgnoreCase(uri.getScheme())
           || !base.getHost().equalsIgnoreCase(uri.getHost() == null ? "" : uri.getHost())
           || effectivePort(base) != effectivePort(uri)) throw new DavException(403, null);
-    } else if (uri.getRawAuthority() != null) throw new DavException(400, null);
+    } else if (href.startsWith("//") || uri.getRawAuthority() != null) throw new DavException(400, null);
     if (uri.getRawPath() == null || !uri.getRawPath().startsWith("/"))
       throw new DavException(400, null);
     return uri.getRawPath();
@@ -55,7 +55,7 @@ public final class DavUris {
     for (int i = 0; i < part.length(); ) {
       char c = part.charAt(i);
       if (c == '%') {
-        if (i + 2 >= part.length()) throw new DavException(400, null);
+        if (i + 2 >= part.length() || part.charAt(i + 1) > 127 || part.charAt(i + 2) > 127) throw new DavException(400, null);
         int high = Character.digit(part.charAt(i + 1), 16),
             low = Character.digit(part.charAt(i + 2), 16);
         if (high < 0 || low < 0) throw new DavException(400, null);
@@ -63,6 +63,7 @@ public final class DavUris {
         i += 3;
       } else {
         int cp = part.codePointAt(i);
+        if (cp >= 0xd800 && cp <= 0xdfff) throw new DavException(400, null);
         output.writeBytes(new String(Character.toChars(cp)).getBytes(StandardCharsets.UTF_8));
         i += Character.charCount(cp);
       }

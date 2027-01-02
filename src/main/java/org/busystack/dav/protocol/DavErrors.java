@@ -16,6 +16,10 @@ public final class DavErrors {
       Element resource = DavXml.add(DavXml.add(error, condition), DavXml.d("resource"));
       DavXml.text(resource, DavXml.d("href"), href);
       DavXml.add(DavXml.add(resource, DavXml.d("privilege")), privilege);
+    } else if (condition.equals(DavXml.d("lock-token-submitted"))
+        || condition.equals(DavXml.d("no-conflicting-lock"))) {
+      if (href != null) DavXml.text(DavXml.add(error, condition), DavXml.d("href"), href);
+      else if (condition.equals(DavXml.d("no-conflicting-lock"))) DavXml.add(error, condition);
     } else DavXml.add(error, condition);
     return error;
   }

@@ -198,7 +198,7 @@ public final class PrincipalDirectory {
       throw new DavException(400,null);
     var self = child(report,DAV,"self");
     var property = child(report,DAV,"principal-property");
-    if ((self==null)==(property==null) || self!=null && !children(self).isEmpty()
+    if ((self==null)==(property==null) || self!=null && !scalarText(self).isBlank()
         || property!=null && children(property).size()!=1) throw new DavException(400,null);
     var prop = child(report,DAV,"prop");
     if (prop!=null && children(report).indexOf(prop)<children(report).indexOf(

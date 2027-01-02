@@ -28,7 +28,7 @@ public record SyncWindow(long after, long through, boolean initial, String lastK
     if (limits.size() != 1) throw new DavException(400, null);
     var element = limits.getFirst();
     var counts = children(element, DAV, "nresults");
-    if (counts.size() != 1 || children(element).size() != 1) throw new DavException(400, null);
+    if (counts.size() != 1) throw new DavException(400, null);
     String value = scalarText(counts.getFirst()).trim();
     if (value.isEmpty()) throw new DavException(400, null);
     long count = 0;

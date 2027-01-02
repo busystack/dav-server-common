@@ -23,10 +23,9 @@ public final class PropertyUpdate {
     if (!is(request,DAV,"propertyupdate")) throw new DavException(400,null);
     var changes=new ArrayList<Edit>();
     var results=new LinkedHashMap<QName,Integer>();
-    for (var action:children(request)) {
+    for (var action:children(request,DAV,"set","remove")) {
       boolean remove=is(action,DAV,"remove");
-      if (!remove&&!is(action,DAV,"set") || children(action).size()!=1)
-        throw new DavException(400,null);
+      // DAV:prop is an open property list. Only filter command elements above that boundary.
       var props=children(required(action,DAV,"prop"));
       if (props.isEmpty()) throw new DavException(400,null);
       for (var prop:props) {

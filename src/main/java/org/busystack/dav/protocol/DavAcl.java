@@ -10,7 +10,7 @@ import org.w3c.dom.Element;
 /** RFC 3744 XML mechanisms for servers using named principals and positive grants.
  * The resource policy validates privilege combinations, applies grants and computes access. */
 public final class DavAcl {
-  public static final Set<QName> PROPERTIES = Set.of(d("supported-privilege-set"),
+  public static final Set<QName> PROPERTIES = Set.of(d("group"),d("supported-privilege-set"),
       d("current-user-privilege-set"),d("acl"),d("acl-restrictions"),d("inherited-acl-set"));
   public record Ace(String href, Set<QName> privileges, boolean protectedEntry, String inherited) {}
   public record Privilege(QName key,String description,boolean abstractPrivilege,List<Privilege> children) {
@@ -36,8 +36,7 @@ public final class DavAcl {
       Function<String,UUID> lookup) {
     if (!is(acl,DAV,"acl")) throw new DavException(400,null);
     var grants = new LinkedHashMap<UUID,Set<QName>>();
-    for (var entry:children(acl)) {
-      if (!is(entry,DAV,"ace")) throw new DavException(400,null);
+    for (var entry:children(acl,DAV,"ace")) {
       if (grants.size()>=1000) throw new DavException(403,d("limited-number-of-aces"));
       if (child(entry,DAV,"deny")!=null) throw new DavException(403,d("grant-only"));
       if (child(entry,DAV,"invert")!=null) throw new DavException(403,d("no-invert"));
@@ -45,17 +44,20 @@ public final class DavAcl {
       if (child(entry,DAV,"inherited")!=null) throw new DavException(403,d("no-inherited-ace-conflict"));
       var principal = required(entry,DAV,"principal");
       var link = child(principal,DAV,"href");
-      if (link==null || children(principal).size()!=1) throw new DavException(403,d("allowed-principal"));
+      if (link==null || children(principal,DAV,"href","all","authenticated","unauthenticated","property","self").size()!=1) throw new DavException(403,d("allowed-principal"));
       UUID id=lookup.apply(scalarText(link));
       if (id==null) throw new DavException(403,d("recognized-principal"));
       if (id.equals(owner)) throw new DavException(403,d("no-protected-ace-conflict"));
       var privileges=new LinkedHashSet<QName>();
       var grant=required(entry,DAV,"grant");
-      if (children(grant).isEmpty() || children(entry).size()!=2) throw new DavException(400,null);
-      for (var privilege:children(grant)) {
-        if (!is(privilege,DAV,"privilege") || children(privilege).size()!=1)
-          throw new DavException(400,null);
-        QName key=name(children(privilege).getFirst());
+      var requested=children(grant,DAV,"privilege");
+      if (requested.isEmpty() || children(entry,DAV,"principal","grant").getFirst()!=principal)
+        throw new DavException(400,null);
+      for (var privilege:requested) {
+        // The child is the requested privilege itself, including extension privileges.
+        var names=children(privilege);
+        if (names.size()!=1) throw new DavException(400,null);
+        QName key=name(names.getFirst());
         var known=supported.find(key);
         if (known==null) throw new DavException(403,d("not-supported-privilege"));
         if (known.abstractPrivilege) throw new DavException(403,d("no-abstract"));
@@ -70,6 +72,7 @@ public final class DavAcl {
       List<Ace> entries) {
     var value=add(prop,key);
     switch (key.getLocalPart()) {
+      case "group" -> { /* No group owner. Named group grants are separate ACEs. */ }
       case "supported-privilege-set" -> describe(value,supported);
       case "current-user-privilege-set" -> privileges(value,effective);
       case "acl-restrictions" -> { add(value,d("grant-only")); add(value,d("no-invert")); }

@@ -21,8 +21,9 @@ public record ExtendedMkcol(Map<QName,byte[]> values,Element failure) {
     var names=new LinkedHashSet<QName>();
     var errors=new LinkedHashMap<QName,QName>();
     int count=0;
-    for(var set:children(root)) {
-      if(!is(set,DAV,"set")||children(set).size()!=1)throw new DavException(400,null);
+    var sets=children(root,DAV,"set");
+    if(sets.isEmpty())throw new DavException(400,null);
+    for(var set:sets) {
       var values=children(required(set,DAV,"prop"));
       if(values.isEmpty())throw new DavException(400,null);
       for(var property:values) {

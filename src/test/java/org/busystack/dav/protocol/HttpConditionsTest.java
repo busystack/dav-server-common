@@ -129,4 +129,43 @@ class HttpConditionsTest {
     dates.addHeader("If-Modified-Since", HttpDateValues.format(modified.plusSeconds(1)));
     assertThat(HttpConditions.notModified(dates, null, null)).isFalse();
   }
+
+  @Test
+  void oneTrueTaggedListSatisfiesTheHeaderWithoutLosingSubmittedTokens() {
+    var condition = DavIf.parse("</a> ([\"a\"]) </b> (<urn:lock:b>)", "/a", paths);
+    assertThat(condition.matchesStates(p -> DavIf.ResourceState.of("W/\"a\"", null))).isTrue();
+    assertThat(condition.matchesStates(p -> DavIf.ResourceState.of(null,
+        p.getLast().equals("b") ? "urn:lock:b" : null))).isTrue();
+    assertThat(condition.matchesStates(p -> DavIf.ResourceState.ABSENT)).isFalse();
+    assertThat(condition.submittedTokens()).containsExactly("urn:lock:b");
+    assertThat(DavIf.parse("(NOT<urn:lock:a>)", "/a", paths).matches(null)).isTrue();
+    for (String bad : java.util.List.of("(</path>)", "(<urn:token#fragment>)", "(Not)", "(not<> )"))
+      assertThatThrownBy(() -> DavIf.parse(bad, "/a", paths)).isInstanceOf(DavException.class);
+  }
+
+  @Test
+  void weakComparisonsAreSymmetricAndThereIsNoSyntheticMatchingTag() {
+    var weak = request("If-None-Match", ", \"a\", ,");
+    assertThat(HttpConditions.notModified(weak, "W/\"a\"")).isTrue();
+    assertThatThrownBy(() -> HttpConditions.write(weak).check("W/\"a\""))
+        .isInstanceOf(DavException.class).extracting("status").isEqualTo(412);
+    var strong = request("If-Match", "W/\"a\"");
+    for (String value : java.util.List.of("\"a\"", "W/\"a\"", "\"busystack-impossible-weak-validator\"")) {
+      assertThatThrownBy(() -> HttpConditions.notModified(strong, value))
+          .isInstanceOf(DavException.class).extracting("status").isEqualTo(412);
+      assertThatThrownBy(() -> HttpConditions.write(strong).check(value))
+          .isInstanceOf(DavException.class).extracting("status").isEqualTo(412);
+    }
+    HttpConditions.write(request("If-Match", ", W/\"a\", , \"b,c\",")).check("\"b,c\"");
+    for (String bad : java.util.List.of(", , ", ", ".repeat(101) + "\"a\"", "\"a\" \"b\""))
+      assertThatThrownBy(() -> HttpConditions.write(request("If-Match", bad)))
+          .isInstanceOf(DavException.class).extracting("status").isEqualTo(400);
+  }
+
+  @Test
+  void pathParsingDoesNotNormalizeEmptyAuthoritiesOrLossyEscapes() {
+    assertThatThrownBy(() -> paths.apply("///dav/name")).isInstanceOf(DavException.class);
+    for (String bad : java.util.List.of("%４１", "%4１", "\ud800", "\udcff"))
+      assertThatThrownBy(() -> DavUris.decode(bad)).isInstanceOf(DavException.class);
+  }
 }
